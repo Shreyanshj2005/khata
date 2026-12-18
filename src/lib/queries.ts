@@ -1,0 +1,252 @@
+import { queryOptions } from "@tanstack/react-query";
+
+import { supabase } from "@/integrations/supabase/client";
+import type { Database } from "@/integrations/supabase/types";
+
+type RecordPaymentArgs = Database["public"]["Functions"]["record_payment"]["Args"];
+
+export type BusinessSummary = {
+  businessId: string;
+  role: string;
+  name: string;
+  currencyCode: string;
+};
+
+export const customerKeys = (businessId: string) => ["customers", businessId] as const;
+
+export const businessesQueryOptions = (userId: string) =>
+  queryOptions({
+    queryKey: ["businesses", userId],
+    queryFn: async (): Promise<BusinessSummary[]> => {
+      const { data, error } = await supabase
+        .from("business_members")
+        .select("business_id, member_role, businesses(id, name, currency_code)")
+        .eq("user_id", userId);
+
+      if (error) throw new Error(error.message);
+
+      return (data ?? [])
+        .map((row) => {
+          const business = row.businesses as unknown as {
+            id: string;
+            name: string;
+            currency_code: string;
+          } | null;
+          if (!business) return null;
+          return {
+            businessId: business.id,
+            role: row.member_role,
+            name: business.name,
+            currencyCode: business.currency_code,
+          } satisfies BusinessSummary;
+        })
+        .filter((row): row is BusinessSummary => row !== null);
+    },
+  });
+
+export const dashboardQueryOptions = (businessId: string) =>
+  queryOptions({
+    queryKey: ["dashboard", businessId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("business_dashboard_summary")
+        .select("*")
+        .eq("business_id", businessId)
+        .maybeSingle();
+
+      if (error) throw new Error(error.message);
+      return data;
+    },
+  });
+
+export const customersQueryOptions = (businessId: string) =>
+  queryOptions({
+    queryKey: customerKeys(businessId),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("customer_balances")
+        .select("*")
+        .eq("business_id", businessId)
+        .order("balance_due", { ascending: false });
+
+      if (error) throw new Error(error.message);
+      return data ?? [];
+    },
+  });
+
+export const billsQueryOptions = (businessId: string) =>
+  queryOptions({
+    queryKey: ["bills", businessId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("bill_balances")
+        .select("*")
+        .eq("business_id", businessId)
+        .order("bill_date", { ascending: false });
+
+      if (error) throw new Error(error.message);
+      return data ?? [];
+    },
+  });
+
+export const customerDetailQueryOptions = (businessId: string, customerId: string) =>
+  queryOptions({
+    queryKey: ["customer", businessId, customerId],
+    queryFn: async () => {
+      const [balance, bills, payments, reminders] = await Promise.all([
+        supabase
+          .from("customer_balances")
+          .select("*")
+          .eq("business_id", businessId)
+          .eq("customer_id", customerId)
+          .maybeSingle(),
+        supabase
+          .from("bill_balances")
+          .select("*")
+          .eq("business_id", businessId)
+          .eq("customer_id", customerId)
+          .order("bill_date", { ascending: false }),
+        supabase
+          .from("payments")
+          .select("*")
+          .eq("business_id", businessId)
+          .eq("customer_id", customerId)
+          .order("paid_at", { ascending: false }),
+        supabase
+          .from("whatsapp_messages")
+          .select("*")
+          .eq("business_id", businessId)
+          .eq("customer_id", customerId)
+          .order("created_at", { ascending: false })
+          .limit(50),
+      ]);
+
+      if (balance.error) throw new Error(balance.error.message);
+      if (bills.error) throw new Error(bills.error.message);
+      if (payments.error) throw new Error(payments.error.message);
+      if (reminders.error) throw new Error(reminders.error.message);
+
+      return {
+        customer: balance.data,
+        bills: bills.data ?? [],
+        payments: payments.data ?? [],
+        reminders: reminders.data ?? [],
+      };
+    },
+  });
+
+export const whatsappOverviewQueryOptions = (businessId: string) =>
+  queryOptions({
+    queryKey: ["whatsapp", businessId],
+    queryFn: async () => {
+      const [settings, messages, customers, bills] = await Promise.all([
+        supabase.from("whatsapp_settings").select("*").eq("business_id", businessId).maybeSingle(),
+        supabase
+          .from("whatsapp_messages")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("created_at", { ascending: false })
+          .limit(50),
+        supabase.from("customers").select("id, name").eq("business_id", businessId),
+        supabase.from("bills").select("id, bill_number").eq("business_id", businessId),
+      ]);
+
+      if (settings.error) throw new Error(settings.error.message);
+      if (messages.error) throw new Error(messages.error.message);
+      if (customers.error) throw new Error(customers.error.message);
+      if (bills.error) throw new Error(bills.error.message);
+
+      const customerNames = new Map(
+        (customers.data ?? []).map((customer) => [customer.id, customer.name]),
+      );
+      const billNumbers = new Map((bills.data ?? []).map((bill) => [bill.id, bill.bill_number]));
+      return {
+        settings: settings.data,
+        messages: (messages.data ?? []).map((message) => ({
+          ...message,
+          customerName: customerNames.get(message.customer_id) ?? "Customer",
+          billNumber: billNumbers.get(message.bill_id ?? "") ?? "Bill",
+        })),
+      };
+    },
+  });
+
+export async function createBusiness(name: string): Promise<string> {
+  const { data, error } = await supabase.rpc("create_business", { business_name: name });
+  if (error) throw new Error(error.message);
+  return data as string;
+}
+
+export type NewCustomer = {
+  name: string;
+  mobile: string;
+  whatsappNumber: string;
+  openingBalance: number;
+  notes: string;
+};
+
+export async function addCustomer(businessId: string, input: NewCustomer): Promise<void> {
+  const { error } = await supabase.from("customers").insert({
+    business_id: businessId,
+    name: input.name.trim(),
+    mobile: input.mobile.trim(),
+    whatsapp_number: input.whatsappNumber.trim() || null,
+    opening_balance: input.openingBalance,
+    notes: input.notes.trim() || null,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export type NewBill = {
+  customerId: string;
+  billNumber: string;
+  billDate: string;
+  dueDate: string;
+  description: string;
+  totalAmount: number;
+  amountReceived: number;
+  paymentMethod: string;
+  notes: string;
+};
+
+export async function addBill(businessId: string, input: NewBill): Promise<void> {
+  const { error } = await supabase.rpc("create_bill_entry", {
+    p_business_id: businessId,
+    p_customer_id: input.customerId,
+    p_bill_number: input.billNumber.trim(),
+    p_bill_date: input.billDate,
+    p_description: input.description.trim() || "Credit bill",
+    p_total_amount: input.totalAmount,
+    p_amount_received: input.amountReceived,
+    p_payment_method: input.paymentMethod,
+    p_due_date: input.dueDate || input.billDate,
+    p_notes: input.notes.trim(),
+    p_request_key: crypto.randomUUID(),
+  });
+  if (error) throw new Error(error.message);
+}
+
+export type NewPayment = {
+  customerId: string;
+  billId: string | null;
+  amount: number;
+  paymentMethod: string;
+  paidAt: string;
+  notes: string;
+};
+
+export async function recordPayment(businessId: string, input: NewPayment): Promise<void> {
+  const args = {
+    p_business_id: businessId,
+    p_customer_id: input.customerId,
+    p_bill_id: input.billId,
+    p_amount: input.amount,
+    p_payment_method: input.paymentMethod,
+    p_paid_at: new Date(`${input.paidAt}T12:00:00`).toISOString(),
+    p_notes: input.notes.trim(),
+    p_request_key: crypto.randomUUID(),
+  } as unknown as RecordPaymentArgs;
+
+  const { error } = await supabase.rpc("record_payment", args);
+  if (error) throw new Error(error.message);
+}
