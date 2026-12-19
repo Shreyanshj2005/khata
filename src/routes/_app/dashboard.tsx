@@ -2,6 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { AlertTriangle, CalendarClock, HandCoins, Users } from "lucide-react";
 
+import { BillReport } from "@/components/bill-report";
 import { useBusiness } from "@/lib/business-context";
 import { formatMoney } from "@/lib/money";
 import { customersQueryOptions, dashboardQueryOptions } from "@/lib/queries";
@@ -37,9 +38,7 @@ function DashboardPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold text-foreground">Overview</h1>
-        <p className="text-sm text-muted-foreground">
-          Where your shop's credit stands right now.
-        </p>
+        <p className="text-sm text-muted-foreground">Where your shop's credit stands right now.</p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -91,10 +90,15 @@ function DashboardPage() {
         </div>
       </div>
 
+      <BillReport />
+
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">Largest balances</h2>
-          <Link to="/customers" className="text-sm font-medium text-primary underline underline-offset-4">
+          <Link
+            to="/customers"
+            className="text-sm font-medium text-primary underline underline-offset-4"
+          >
             All customers
           </Link>
         </div>

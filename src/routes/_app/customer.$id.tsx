@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { ManualShare, printPaymentReceipt } from "@/components/ledger-actions";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,7 +29,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useBusiness } from "@/lib/business-context";
 import { daysOverdue, formatDate, formatMoney, todayISO } from "@/lib/money";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment-methods";
-import { addBill, customerDetailQueryOptions, recordPayment } from "@/lib/queries";
+import { addBill, customerDetailQueryOptions, recordPayment, updateCustomer } from "@/lib/queries";
 import { reminderKindLabel, whatsappStatusLabel } from "@/lib/whatsapp-shared";
 import { WhatsAppReminderDialog } from "@/components/whatsapp-reminder-dialog";
 
@@ -125,6 +126,12 @@ function CustomerDetailPage() {
         </div>
 
         <div className="mt-5 flex flex-wrap gap-2">
+          <EditCustomerDialog
+            customerId={customer.customer_id ?? id}
+            name={customer.name ?? ""}
+            mobile={customer.mobile ?? ""}
+            whatsapp={customer.whatsapp_number ?? ""}
+          />
           <AddBillDialog customerId={customer.customer_id ?? id} billCount={data.bills.length} />
           <RecordPaymentDialog
             customerId={customer.customer_id ?? id}
@@ -138,6 +145,14 @@ function CustomerDetailPage() {
           />
         </div>
       </div>
+
+      <ManualShare
+        business={business.name}
+        customer={customer.name ?? "Customer"}
+        phone={customer.whatsapp_number || customer.mobile || ""}
+        amount={balance}
+        currency={business.currencyCode}
+      />
 
       <Tabs defaultValue="bills">
         <TabsList>
@@ -171,13 +186,21 @@ function CustomerDetailPage() {
                         : ""}
                     </p>
                   </div>
-                  <div className="shrink-0 text-right">
+                  <div className="shrink-0 space-y-2 text-right">
                     <p className="text-sm font-semibold text-foreground">
                       {formatMoney(bill.balance_due, business.currencyCode)}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       of {formatMoney(bill.total_amount, business.currencyCode)}
                     </p>
+                    <ManualShare
+                      business={business.name}
+                      customer={customer.name ?? "Customer"}
+                      phone={customer.whatsapp_number || customer.mobile || ""}
+                      amount={bill.balance_due ?? 0}
+                      currency={business.currencyCode}
+                      billNumber={bill.bill_number ?? "Bill"}
+                    />
                   </div>
                 </div>
               );
@@ -206,9 +229,32 @@ function CustomerDetailPage() {
                     {payment.notes ? ` · ${payment.notes}` : ""}
                   </p>
                 </div>
-                <p className="shrink-0 text-sm font-semibold text-primary">
-                  {formatMoney(payment.amount, business.currencyCode)}
-                </p>
+                <div className="shrink-0 space-y-2 text-right">
+                  <p className="text-sm font-semibold text-primary">
+                    {formatMoney(payment.amount, business.currencyCode)}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (
+                        !printPaymentReceipt({
+                          business: business.name,
+                          customer: customer.name ?? "Customer",
+                          mobile: customer.mobile ?? "",
+                          amount: payment.amount,
+                          currency: business.currencyCode,
+                          date: payment.paid_at,
+                          method: paymentMethodLabel(payment.payment_method),
+                          reference: payment.reference || payment.id,
+                        })
+                      )
+                        toast.error("Allow pop-ups to print the receipt.");
+                    }}
+                  >
+                    Print receipt
+                  </Button>
+                </div>
               </div>
             ))
           )}
@@ -574,6 +620,112 @@ function RecordPaymentDialog({
           <DialogFooter>
             <Button type="submit" disabled={busy}>
               {busy ? "Saving…" : "Save payment"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EditCustomerDialog({
+  customerId,
+  name,
+  mobile,
+  whatsapp,
+}: {
+  customerId: string;
+  name: string;
+  mobile: string;
+  whatsapp: string;
+}) {
+  const business = useBusiness();
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [draftName, setDraftName] = useState(name);
+  const [draftMobile, setDraftMobile] = useState(mobile);
+  const [draftWhatsapp, setDraftWhatsapp] = useState(whatsapp);
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (draftName.trim().length < 2) {
+      toast.error("Enter a customer name.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { supabase } = await import("@/integrations/supabase/client");
+      const { data, error } = await supabase
+        .from("customers")
+        .select("notes")
+        .eq("business_id", business.businessId)
+        .eq("id", customerId)
+        .single();
+      if (error) throw new Error(error.message);
+      await updateCustomer(business.businessId, customerId, {
+        name: draftName,
+        mobile: draftMobile,
+        whatsappNumber: draftWhatsapp,
+        notes: data.notes ?? "",
+      });
+      await client.invalidateQueries();
+      setOpen(false);
+      toast.success("Customer updated.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update customer.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          setDraftName(name);
+          setDraftMobile(mobile);
+          setDraftWhatsapp(whatsapp);
+        }
+        setOpen(next);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="outline">Edit customer</Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Edit customer</DialogTitle>
+          <DialogDescription>Update contact details for this customer.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={save} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="edit-name">Name</Label>
+            <Input
+              id="edit-name"
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="edit-mobile">Mobile</Label>
+            <Input
+              id="edit-mobile"
+              value={draftMobile}
+              onChange={(e) => setDraftMobile(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="edit-whatsapp">WhatsApp</Label>
+            <Input
+              id="edit-whatsapp"
+              value={draftWhatsapp}
+              onChange={(e) => setDraftWhatsapp(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button disabled={busy} type="submit">
+              {busy ? "Saving�" : "Save changes"}
             </Button>
           </DialogFooter>
         </form>

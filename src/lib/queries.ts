@@ -250,3 +250,21 @@ export async function recordPayment(businessId: string, input: NewPayment): Prom
   const { error } = await supabase.rpc("record_payment", args);
   if (error) throw new Error(error.message);
 }
+
+export async function updateCustomer(
+  businessId: string,
+  customerId: string,
+  input: Pick<NewCustomer, "name" | "mobile" | "whatsappNumber" | "notes">,
+): Promise<void> {
+  const { error } = await supabase
+    .from("customers")
+    .update({
+      name: input.name.trim(),
+      mobile: input.mobile.trim(),
+      whatsapp_number: input.whatsappNumber.trim() || null,
+      notes: input.notes.trim() || null,
+    })
+    .eq("business_id", businessId)
+    .eq("id", customerId);
+  if (error) throw new Error(error.message);
+}

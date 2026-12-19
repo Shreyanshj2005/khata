@@ -101,14 +101,6 @@ function BillList({
     );
   });
 
-  if (visible.length === 0) {
-    return (
-      <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-        Nothing to show here.
-      </p>
-    );
-  }
-
   return (
     <div className="space-y-3">
       <input
@@ -117,39 +109,45 @@ function BillList({
         placeholder="Search by bill number or customer name"
         className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
-      <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-        {visible.map((bill) => {
-          const days = daysOverdue(bill.due_date);
-          const isOverdue = (bill.balance_due ?? 0) > 0 && days !== null && days > 0;
-          return (
-            <li key={bill.bill_id ?? undefined}>
-              <Link
-                to="/customer/$id"
-                params={{ id: bill.customer_id ?? "" }}
-                className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-accent"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium text-foreground">
-                    {namesById.get(bill.customer_id ?? "") || bill.bill_number}
+      {visible.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+          {filter ? "No matching bills." : "Nothing to show here."}
+        </p>
+      ) : (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+          {visible.map((bill) => {
+            const days = daysOverdue(bill.due_date);
+            const isOverdue = (bill.balance_due ?? 0) > 0 && days !== null && days > 0;
+            return (
+              <li key={bill.bill_id ?? undefined}>
+                <Link
+                  to="/customer/$id"
+                  params={{ id: bill.customer_id ?? "" }}
+                  className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-accent"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium text-foreground">
+                      {namesById.get(bill.customer_id ?? "") || bill.bill_number}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {bill.bill_number} · {bill.description} · Due {formatDate(bill.due_date)}
+                      {isOverdue ? ` · ${days} day${days === 1 ? "" : "s"} overdue` : ""}
+                    </span>
                   </span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {bill.bill_number} · {bill.description} · Due {formatDate(bill.due_date)}
-                    {isOverdue ? ` · ${days} day${days === 1 ? "" : "s"} overdue` : ""}
+                  <span className="shrink-0 text-right">
+                    <span className="block text-sm font-semibold text-foreground">
+                      {formatMoney(bill.balance_due, currencyCode)}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      of {formatMoney(bill.total_amount, currencyCode)}
+                    </span>
                   </span>
-                </span>
-                <span className="shrink-0 text-right">
-                  <span className="block text-sm font-semibold text-foreground">
-                    {formatMoney(bill.balance_due, currencyCode)}
-                  </span>
-                  <span className="block text-xs text-muted-foreground">
-                    of {formatMoney(bill.total_amount, currencyCode)}
-                  </span>
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }
