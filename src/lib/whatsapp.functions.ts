@@ -285,3 +285,34 @@ export const disconnectWhatsappAccountFn = createServerFn({ method: "POST" })
     if (settingsError) throw new Error(settingsError.message);
     return { ok: true as const };
   });
+
+const metaId = z.string().regex(/^\d{3,32}$/);
+export const embeddedSignupFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input) =>
+    z
+      .discriminatedUnion("action", [
+        businessInput.extend({ action: z.literal("config") }),
+        businessInput.extend({
+          action: z.literal("connect"),
+          code: z.string().trim().min(1).max(8192),
+          phoneNumberId: metaId,
+          wabaId: metaId,
+          coexistence: z.boolean(),
+        }),
+      ])
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: member, error } = await context.supabase
+      .from("business_members")
+      .select("member_role")
+      .eq("business_id", data.businessId)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (error || !member || !["admin", "owner"].includes(member.member_role.toLowerCase()))
+      throw Error("Only the shop owner or an admin can connect WhatsApp.");
+    const { signupConfig, completeSignup } = await import("@/lib/whatsapp-signup.server");
+    if (data.action === "config") return { config: signupConfig() };
+    return completeSignup(data);
+  });

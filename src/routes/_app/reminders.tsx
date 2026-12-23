@@ -5,6 +5,7 @@ import { CheckCircle2, Clock3, MessageCircle, RefreshCw, Send } from "lucide-rea
 import { toast } from "sonner";
 import { useState } from "react";
 
+import { WhatsappConnect } from "@/components/whatsapp-connect";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -135,6 +136,7 @@ function RemindersPage() {
       toast.error(error instanceof Error ? error.message : "Could not update reminders."),
   });
 
+  const canManage = ["owner", "admin"].includes(business.role.toLowerCase());
   const connected = settings?.connection_state === "connected";
   const approved = settings?.template_status === "APPROVED";
   const canEnable = connected && approved;
@@ -169,87 +171,115 @@ function RemindersPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
-          <form
-            className="grid gap-3 rounded-xl border border-border p-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              connectMutation.mutate({
-                data: {
-                  businessId: business.businessId,
-                  phoneNumberId,
-                  whatsappBusinessAccountId,
-                  accessToken,
-                },
-              });
-            }}
-          >
-            <div>
-              <p className="text-sm font-semibold text-foreground">
-                Connect this shop's own WhatsApp number
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Enter the Meta WhatsApp Cloud API details for this business. The access token is
-                encrypted on the server and never returned to the browser.
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="wa-phone-id">Phone Number ID</Label>
-                <Input
-                  id="wa-phone-id"
-                  value={phoneNumberId}
-                  onChange={(event) => setPhoneNumberId(event.target.value)}
-                  placeholder="Meta Phone Number ID"
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="wa-waba-id">WhatsApp Business Account ID</Label>
-                <Input
-                  id="wa-waba-id"
-                  value={whatsappBusinessAccountId}
-                  onChange={(event) => setWhatsappBusinessAccountId(event.target.value)}
-                  placeholder="Meta WABA ID"
-                  required
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="wa-access-token">System User Access Token</Label>
-              <Input
-                id="wa-access-token"
-                type="password"
-                autoComplete="off"
-                value={accessToken}
-                onChange={(event) => setAccessToken(event.target.value)}
-                placeholder={
-                  connected ? "Enter a new token only to replace it" : "Paste the Meta access token"
-                }
-                required
-              />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={connectMutation.isPending}>
-                {connectMutation.isPending
-                  ? "Connecting…"
-                  : connected
-                    ? "Update WhatsApp connection"
-                    : "Connect WhatsApp"}
-              </Button>
+          {canManage ? (
+            <>
               {connected ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={disconnectMutation.isPending}
-                  onClick={() =>
-                    disconnectMutation.mutate({ data: { businessId: business.businessId } })
-                  }
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/40 p-4">
+                  <p className="text-sm font-medium">
+                    Connected{" "}
+                    {settings?.connected_phone_number ? "+" + settings.connected_phone_number : ""}
+                  </p>
+                  {connected ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={disconnectMutation.isPending}
+                      onClick={() =>
+                        window.confirm("Disconnect WhatsApp and stop automatic reminders?") &&
+                        disconnectMutation.mutate({ data: { businessId: business.businessId } })
+                      }
+                    >
+                      Disconnect
+                    </Button>
+                  ) : null}
+                </div>
+              ) : (
+                <WhatsappConnect
+                  key={business.businessId}
+                  businessId={business.businessId}
+                  refresh={refresh}
+                />
+              )}
+              <details>
+                <summary className="cursor-pointer text-xs text-muted-foreground">
+                  Advanced setup for administrators
+                </summary>
+                <form
+                  className="grid gap-3 rounded-xl border border-border p-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    connectMutation.mutate({
+                      data: {
+                        businessId: business.businessId,
+                        phoneNumberId,
+                        whatsappBusinessAccountId,
+                        accessToken,
+                      },
+                    });
+                  }}
                 >
-                  Disconnect
-                </Button>
-              ) : null}
-            </div>
-          </form>
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">
+                      Connect this shop's own WhatsApp number
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Enter the Meta WhatsApp Cloud API details for this business. The access token
+                      is encrypted on the server and never returned to the browser.
+                    </p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="wa-phone-id">Phone Number ID</Label>
+                      <Input
+                        id="wa-phone-id"
+                        value={phoneNumberId}
+                        onChange={(event) => setPhoneNumberId(event.target.value)}
+                        placeholder="Meta Phone Number ID"
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="wa-waba-id">WhatsApp Business Account ID</Label>
+                      <Input
+                        id="wa-waba-id"
+                        value={whatsappBusinessAccountId}
+                        onChange={(event) => setWhatsappBusinessAccountId(event.target.value)}
+                        placeholder="Meta WABA ID"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="wa-access-token">System User Access Token</Label>
+                    <Input
+                      id="wa-access-token"
+                      type="password"
+                      autoComplete="off"
+                      value={accessToken}
+                      onChange={(event) => setAccessToken(event.target.value)}
+                      placeholder={
+                        connected
+                          ? "Enter a new token only to replace it"
+                          : "Paste the Meta access token"
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" disabled={connectMutation.isPending}>
+                      {connectMutation.isPending
+                        ? "Connecting…"
+                        : connected
+                          ? "Update WhatsApp connection"
+                          : "Connect manually"}
+                    </Button>
+                  </div>
+                </form>
+              </details>
+            </>
+          ) : (
+            <p className="text-sm">Only the shop owner or an admin can manage WhatsApp.</p>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-3">
             <SetupStep
@@ -258,7 +288,7 @@ function RemindersPage() {
               detail={
                 connected
                   ? "WhatsApp Business is connected."
-                  : "Enter this shop’s own Meta Phone Number ID, WABA ID and access token above."
+                  : "Sign in with Meta and confirm your business number."
               }
               complete={connected}
             />
@@ -293,7 +323,7 @@ function RemindersPage() {
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
-              disabled={syncMutation.isPending}
+              disabled={!canManage || syncMutation.isPending}
               onClick={() => syncMutation.mutate({ data: { businessId: business.businessId } })}
             >
               <RefreshCw
@@ -304,6 +334,7 @@ function RemindersPage() {
             <Button
               variant="outline"
               disabled={
+                !canManage ||
                 !connected ||
                 templateMutation.isPending ||
                 settings?.template_status === "PENDING" ||
@@ -334,7 +365,7 @@ function RemindersPage() {
             <Switch
               aria-label="Automatic payment reminders"
               checked={Boolean(settings?.reminders_enabled && canEnable)}
-              disabled={!canEnable || automationMutation.isPending}
+              disabled={!canManage || !canEnable || automationMutation.isPending}
               onCheckedChange={(enabled) =>
                 automationMutation.mutate({ data: { businessId: business.businessId, enabled } })
               }

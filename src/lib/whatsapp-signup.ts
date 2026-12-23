@@ -1,0 +1,146 @@
+type Config = { appId: string; configId: string; version: string };
+type MetaSDK = {
+  init: (settings: {
+    appId: string;
+    version: string;
+    xfbml: boolean;
+    autoLogAppEvents: boolean;
+    cookie: boolean;
+  }) => void;
+  login: (
+    callback: (response: { authResponse?: { code?: string } }) => void,
+    options: Record<string, unknown>,
+  ) => void;
+};
+type Assets = { phoneNumberId: string; wabaId: string; coexistence: boolean };
+let sdkPromise: Promise<MetaSDK> | undefined;
+export function loadMeta(config: Config) {
+  if (!sdkPromise) {
+    sdkPromise = new Promise<MetaSDK>((resolve, reject) => {
+      const script = document.createElement("script");
+      const fail = () => {
+        script.remove();
+        reject(Error("Could not load Meta. Check your internet or browser settings and retry."));
+      };
+      const timeout = window.setTimeout(fail, 20000);
+      script.async = true;
+      script.src = "https://connect.facebook.net/en_US/sdk.js";
+      script.crossOrigin = "anonymous";
+      script.onerror = () => {
+        clearTimeout(timeout);
+        fail();
+      };
+      script.onload = () => {
+        clearTimeout(timeout);
+        try {
+          const sdk = (window as Window & { FB?: MetaSDK }).FB;
+          if (!sdk) return fail();
+          sdk.init({
+            appId: config.appId,
+            version: config.version,
+            xfbml: false,
+            autoLogAppEvents: false,
+            cookie: false,
+          });
+          resolve(sdk);
+        } catch {
+          fail();
+        }
+      };
+      document.head.appendChild(script);
+    }).catch((error) => {
+      sdkPromise = undefined;
+      throw error;
+    });
+  }
+  return sdkPromise;
+}
+export function launchSignup(sdk: MetaSDK, configId: string, signal: AbortSignal) {
+  return new Promise<Assets & { code: string }>((resolve, reject) => {
+    let code: string | undefined,
+      assets: Assets | undefined,
+      closed = false;
+    const close = () => {
+      closed = true;
+      clearTimeout(timer);
+      window.removeEventListener("message", receive);
+      signal.removeEventListener("abort", cancel);
+    };
+    const fail = (message: string) => {
+      close();
+      reject(Error(message));
+    };
+    const cancel = () => fail("Connection cancelled. You can try again.");
+    const timer = window.setTimeout(
+      () => fail("Meta sign-in timed out. Please try again."),
+      600000,
+    );
+    function finish() {
+      if (assets && code && !closed) {
+        close();
+        resolve({ ...assets, code });
+      }
+    }
+    function receive(event: MessageEvent) {
+      if (
+        ![
+          "https://www.facebook.com",
+          "https://web.facebook.com",
+          "https://business.facebook.com",
+          "https://m.facebook.com",
+        ].includes(event.origin)
+      )
+        return;
+      let payload;
+      try {
+        payload = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+      } catch {
+        return;
+      }
+      if (payload?.type !== "WA_EMBEDDED_SIGNUP") return;
+      if (payload.event === "CANCEL") return cancel();
+      if (payload.event === "ERROR")
+        return fail(
+          "Meta could not verify the account. Check your business permissions and try again.",
+        );
+      const coexistence = payload.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING";
+      if (!coexistence && payload.event !== "FINISH") {
+        if (String(payload.event).startsWith("FINISH"))
+          fail("Choose an active WhatsApp Business number to finish connecting.");
+        return;
+      }
+      const { phone_number_id: phoneNumberId, waba_id: wabaId } = payload.data ?? {};
+      if (![phoneNumberId, wabaId].every((id) => typeof id === "string" && /^\d{3,32}$/.test(id)))
+        return fail(
+          "Meta did not return a phone number. Select your business number and try again.",
+        );
+      assets = { phoneNumberId, wabaId, coexistence };
+      finish();
+    }
+    if (signal.aborted) return cancel();
+    window.addEventListener("message", receive);
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      sdk.login(
+        (response) => {
+          if (closed) return;
+          code = response?.authResponse?.code;
+          if (!code) return cancel();
+          finish();
+        },
+        {
+          config_id: configId,
+          response_type: "code",
+          override_default_response_type: true,
+          extras: {
+            setup: {},
+            featureType: "whatsapp_business_app_onboarding",
+            sessionInfoVersion: "3",
+          },
+        },
+      );
+    } catch {
+      fail("Allow pop-ups for this site and try again.");
+    }
+  });
+}
