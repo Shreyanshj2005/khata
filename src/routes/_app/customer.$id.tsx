@@ -1,4 +1,5 @@
-import { DeleteCustomer } from "@/components/delete-customer";
+import { ArchiveCustomer } from "@/components/archive-customer";
+import { useArchives, isArchived } from "@/lib/customer-archive";
 import { TallyContact } from "@/components/tally-contact";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
@@ -58,6 +59,7 @@ export const Route = createFileRoute("/_app/customer/$id")({
 function CustomerDetailPage() {
   const { id } = Route.useParams();
   const business = useBusiness();
+  const archives = useArchives(business.businessId);
   const { data } = useSuspenseQuery({
     ...customerDetailQueryOptions(business.businessId, id),
     refetchInterval: 60000,
@@ -79,6 +81,7 @@ function CustomerDetailPage() {
 
   const customer = data.customer;
   const balance = customer.balance_due ?? 0;
+  const archived = isArchived(archives.data, id, customer.balance_due);
 
   return (
     <div className="space-y-5">
@@ -130,6 +133,14 @@ function CustomerDetailPage() {
           />
         </div>
 
+        {archived && (
+          <p className="mt-4 text-sm font-medium text-muted-foreground">
+            Archived customer · All transaction history is preserved.
+          </p>
+        )}
+        {archives.isError && (
+          <p className="mt-4 text-sm text-muted-foreground">{archives.error.message}</p>
+        )}
         <div className="mt-5 flex flex-wrap gap-2">
           <EditCustomerDialog
             customerId={customer.customer_id ?? id}
@@ -137,12 +148,15 @@ function CustomerDetailPage() {
             mobile={customer.mobile ?? ""}
             whatsapp={customer.whatsapp_number ?? ""}
           />
-          <DeleteCustomer
-            key={id}
-            id={id}
-            name={customer.name ?? ""}
-            mobile={customer.mobile ?? ""}
-          />
+          {archives.data && customer.balance_due === 0 && (
+            <ArchiveCustomer
+              archived={archived}
+              key={id}
+              id={id}
+              name={customer.name ?? ""}
+              mobile={customer.mobile ?? ""}
+            />
+          )}
           <AddBillDialog customerId={customer.customer_id ?? id} />
           <RecordPaymentDialog
             customerId={customer.customer_id ?? id}
@@ -155,6 +169,11 @@ function CustomerDetailPage() {
             bills={data.bills}
           />
         </div>
+        {balance !== 0 && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Archive is available once the customer balance is zero.
+          </p>
+        )}
       </div>
 
       <ManualShare
@@ -375,6 +394,7 @@ function AddBillDialog({ customerId }: { customerId: string }) {
       await queryClient.invalidateQueries({
         queryKey: ["customer", business.businessId, customerId],
       });
+      await queryClient.invalidateQueries({ queryKey: ["customer-archives", business.businessId] });
       await queryClient.invalidateQueries({ queryKey: ["customers", business.businessId] });
       await queryClient.invalidateQueries({ queryKey: ["bills", business.businessId] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard", business.businessId] });
@@ -547,6 +567,7 @@ function RecordPaymentDialog({
       await queryClient.invalidateQueries({
         queryKey: ["customer", business.businessId, customerId],
       });
+      await queryClient.invalidateQueries({ queryKey: ["customer-archives", business.businessId] });
       await queryClient.invalidateQueries({ queryKey: ["customers", business.businessId] });
       await queryClient.invalidateQueries({ queryKey: ["bills", business.businessId] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard", business.businessId] });

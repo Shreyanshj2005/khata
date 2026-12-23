@@ -1,4 +1,5 @@
-import { DeleteCustomer } from "@/components/delete-customer";
+import { ArchiveCustomer } from "@/components/archive-customer";
+import { useArchives, isArchived } from "@/lib/customer-archive";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { Plus, Search } from "lucide-react";
@@ -44,13 +45,21 @@ export const Route = createFileRoute("/_app/customers")({
 
 function CustomersPage() {
   const business = useBusiness();
+  const archives = useArchives(business.businessId);
   const { data: customers } = useSuspenseQuery({
     ...customersQueryOptions(business.businessId),
     refetchInterval: 60000,
   });
   const [search, setSearch] = useState("");
 
+  const [showArchive, setShowArchive] = useState(false);
+  const archivedView = showArchive && !!archives.data;
+  const archivedCount = customers.filter((c) =>
+    isArchived(archives.data, c.customer_id, c.balance_due),
+  ).length;
   const filtered = customers.filter((customer) => {
+    if (isArchived(archives.data, customer.customer_id, customer.balance_due) !== archivedView)
+      return false;
     const needle = search.trim().toLowerCase();
     if (!needle) return true;
     return (
@@ -71,6 +80,37 @@ function CustomersPage() {
         <AddCustomerDialog />
       </div>
 
+      {archives.isError ? (
+        <p role="alert" className="text-sm text-muted-foreground">
+          {archives.error.message}{" "}
+          <Button variant="link" onClick={() => void archives.refetch()}>
+            Retry
+          </Button>
+        </p>
+      ) : archives.isPending ? (
+        <p role="status" className="text-sm">
+          Loading archive status…
+        </p>
+      ) : (
+        <div role="group" aria-label="Customer status" className="flex gap-2">
+          <Button
+            size="sm"
+            aria-pressed={!archivedView}
+            variant={!archivedView ? "default" : "outline"}
+            onClick={() => setShowArchive(false)}
+          >
+            Active ({customers.length - archivedCount})
+          </Button>
+          <Button
+            size="sm"
+            aria-pressed={archivedView}
+            variant={archivedView ? "default" : "outline"}
+            onClick={() => setShowArchive(true)}
+          >
+            Archived ({archivedCount})
+          </Button>
+        </div>
+      )}
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -85,7 +125,11 @@ function CustomersPage() {
         <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           {customers.length === 0
             ? "No customers yet. Add your first customer to start tracking udhaar."
-            : "No customer matches that search."}
+            : search.trim()
+              ? "No customer matches that search."
+              : archivedView
+                ? "No archived customers."
+                : "All customers are archived."}
         </p>
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
@@ -114,12 +158,15 @@ function CustomersPage() {
                   {formatMoney(customer.balance_due, business.currencyCode)}
                 </span>
               </Link>
-              <DeleteCustomer
-                compact
-                id={customer.customer_id ?? ""}
-                name={customer.name ?? ""}
-                mobile={customer.mobile ?? ""}
-              />
+              {archives.data && customer.balance_due === 0 && (
+                <ArchiveCustomer
+                  archived={archivedView}
+                  compact
+                  id={customer.customer_id ?? ""}
+                  name={customer.name ?? ""}
+                  mobile={customer.mobile ?? ""}
+                />
+              )}
             </li>
           ))}
         </ul>

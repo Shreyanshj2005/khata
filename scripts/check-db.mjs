@@ -139,6 +139,43 @@ select apply_whatsapp_status('test','read',now());select apply_whatsapp_status('
   assert.equal(await remove(protectedId, "History"), "ledger");
   assert.equal(await one(`select count(*)::int from customers where id='${protectedId}'`), 1);
   assert.equal(+(await one("select total_pending from business_dashboard_summary")), 0);
+  await db.exec("reset role");
+  const archiveSql = readFileSync("setup/07-customer-archive.sql", "utf8");
+  await db.exec(archiveSql);
+  await db.exec(archiveSql);
+  await db.exec("set role authenticated");
+  assert.equal(
+    await one(
+      "select to_regprocedure('public.khata_delete_customer(uuid,uuid,text,text)') is null",
+    ),
+    true,
+  );
+  const archive = (value) => one(`select khata_set_customer_archived('${b}','${c}',${value})`);
+  const archived = () => one("select count(*)::int from khata_customer_archives");
+  const history = () =>
+    one(`select json_build_array(
+     (select count(*) from bills),(select count(*) from payments),(select count(*) from whatsapp_messages),
+     (select count(*) from khata_tally_customers),(select row_to_json(d) from business_dashboard_summary d))`);
+  const before = await history();
+  assert.equal(await archive(true), "archived");
+  assert.equal(await archive(true), "archived");
+  assert.equal(await archived(), 1);
+  assert.deepEqual(await history(), before);
+  await db.exec("set app.uid='00000000-0000-4000-8000-000000000002'");
+  assert.equal(await archived(), 0);
+  assert.equal(await archive(false), "forbidden");
+  await db.exec("set app.uid='00000000-0000-4000-8000-000000000001'");
+  assert.equal(await archive(false), "active");
+  assert.equal(await archived(), 0);
+  assert.deepEqual(await history(), before);
+  await archive(true);
+  await one(bill("AFTER-ARCHIVE", 0));
+  assert.equal(await archived(), 0);
+  assert.equal(await archive(true), "unsettled");
+  await assert.rejects(db.exec("delete from khata_customer_archives"), /permission denied/);
+  console.log(
+    "Passed archive, restore, report preservation, new bill reactivation and archive isolation.",
+  );
   await db.exec("set app.uid='00000000-0000-4000-8000-000000000002'");
   assert.equal(+(await one("select count(*) from bill_balances")), 0);
   assert.equal(+(await one("select count(*) from khata_tally_journal")), 0);
