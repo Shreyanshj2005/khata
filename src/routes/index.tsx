@@ -1,6 +1,7 @@
+import { KhataLogo } from "@/components/khata-logo";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import { BookOpenCheck, Mail } from "lucide-react";
+import { Mail } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -113,9 +114,7 @@ function AuthPage() {
     <div className="flex min-h-screen flex-col bg-background md:flex-row">
       <aside className="flex flex-col justify-between gap-8 bg-primary px-6 py-10 text-primary-foreground md:w-2/5 md:px-12 md:py-14">
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-foreground/15">
-            <BookOpenCheck className="h-5 w-5" />
-          </span>
+          <KhataLogo />
           <span className="text-lg font-semibold tracking-tight">Digital Udhaar Khata</span>
         </div>
         <div className="space-y-3">

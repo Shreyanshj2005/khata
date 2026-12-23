@@ -1,7 +1,8 @@
+import { KhataLogo } from "@/components/khata-logo";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
-import { BookOpenCheck, LayoutDashboard, MessageCircle, Receipt, Users } from "lucide-react";
+import { LayoutDashboard, MessageCircle, Receipt, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -63,9 +64,7 @@ function AppShell({ userId }: { userId: string }) {
         <header className="sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur">
           <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-3">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                <BookOpenCheck className="h-4 w-4" />
-              </span>
+              <KhataLogo compact />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-foreground">{business.name}</p>
                 <p className="text-xs text-muted-foreground">Digital Udhaar Khata</p>
@@ -178,6 +177,9 @@ function BusinessSetup({ onCreated }: { onCreated: () => Promise<void> }) {
         className="w-full max-w-md space-y-5 rounded-2xl border border-border bg-card p-6 shadow-sm"
       >
         <div>
+          <div className="mb-4">
+            <KhataLogo />
+          </div>
           <h1 className="text-lg font-semibold text-foreground">Set up your shop</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             This name appears on your bills and reports. You can change it later.
