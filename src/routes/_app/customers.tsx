@@ -1,3 +1,4 @@
+import { DeleteCustomer } from "@/components/delete-customer";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { Plus, Search } from "lucide-react";
@@ -89,11 +90,11 @@ function CustomersPage() {
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {filtered.map((customer) => (
-            <li key={customer.customer_id ?? undefined}>
+            <li key={customer.customer_id ?? undefined} className="flex items-center gap-1 pr-2">
               <Link
                 to="/customer/$id"
                 params={{ id: customer.customer_id ?? "" }}
-                className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-accent"
+                className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4 py-3 hover:bg-accent"
               >
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium text-foreground">
@@ -113,6 +114,12 @@ function CustomersPage() {
                   {formatMoney(customer.balance_due, business.currencyCode)}
                 </span>
               </Link>
+              <DeleteCustomer
+                compact
+                id={customer.customer_id ?? ""}
+                name={customer.name ?? ""}
+                mobile={customer.mobile ?? ""}
+              />
             </li>
           ))}
         </ul>

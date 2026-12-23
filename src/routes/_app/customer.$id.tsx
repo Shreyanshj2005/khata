@@ -1,3 +1,4 @@
+import { DeleteCustomer } from "@/components/delete-customer";
 import { TallyContact } from "@/components/tally-contact";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
@@ -135,6 +136,12 @@ function CustomerDetailPage() {
             name={customer.name ?? ""}
             mobile={customer.mobile ?? ""}
             whatsapp={customer.whatsapp_number ?? ""}
+          />
+          <DeleteCustomer
+            key={id}
+            id={id}
+            name={customer.name ?? ""}
+            mobile={customer.mobile ?? ""}
           />
           <AddBillDialog customerId={customer.customer_id ?? id} />
           <RecordPaymentDialog

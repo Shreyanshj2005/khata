@@ -15,6 +15,7 @@ grant usage on schema auth to authenticated;set app.uid='00000000-0000-4000-8000
     "03-server-settings",
     "04-tally-sync",
     "05-customer-ledgers",
+    "06-delete-customer",
     "00-check-existing",
   ])
     await db.exec(readFileSync("setup/" + name + ".sql", "utf8"));
@@ -42,6 +43,18 @@ grant usage on schema auth to authenticated;set app.uid='00000000-0000-4000-8000
     await one("update customers set notes='Edited' where name='Test' returning notes"),
     "Edited",
   );
+  const remove = (id, name, phone = "") =>
+    one(`select khata_delete_customer('${b}','${id}','${name}','${phone}')`);
+  assert.equal(await remove(c, "Test", "9876543210"), "opening_balance");
+  const empty = await one(
+    `insert into customers(business_id,name,mobile) values('${b}','Duplicate','') returning id`,
+  );
+  assert.equal(await remove(empty, "Outdated"), "changed");
+  await db.exec("set app.uid='00000000-0000-4000-8000-000000000002'");
+  assert.equal(await remove(empty, "Duplicate"), "forbidden");
+  await db.exec("set app.uid='00000000-0000-4000-8000-000000000001'");
+  assert.equal(await remove(empty, "Duplicate"), "deleted");
+  assert.equal(await remove(empty, "Duplicate"), "missing");
   const importRow = (guid, name, mobile, preview = false) =>
     `select import_tally_customers('${b}','Test','[{"name":"${name}","guid":"${guid}","mobile":"${mobile}","address":"Delhi","days":15}]',${preview})`;
   assert.equal((await one(importRow("L1", "Trader", "", true)))[0].action, "create");
@@ -49,6 +62,7 @@ grant usage on schema auth to authenticated;set app.uid='00000000-0000-4000-8000
   const row = (await one(importRow("L1", "Trader", "")))[0];
   assert.equal(row.action, "create");
   assert.equal((await one(importRow("L1", "Trader", "9123456789")))[0].id, row.id);
+  assert.equal(await remove(row.id, "Trader", "9123456789"), "tally");
   assert.equal((await one(importRow("L2", "Test", "9876543210")))[0].id, c);
   assert.match((await one(importRow("L3", "Test", "9876543210")))[0].error, /linked/);
   assert.match((await one(importRow("L1", "Renamed", "")))[0].error, /renamed/);
@@ -111,6 +125,19 @@ select apply_whatsapp_status('test','read',now());select apply_whatsapp_status('
   );
   await db.exec("reset role; set role authenticated");
   await one(pay(135, "final"));
+  const protectedId = await one(
+    `insert into customers(business_id,name,mobile) values('${b}','History','') returning id`,
+  );
+  await db.exec(`reset role;
+    insert into whatsapp_messages(business_id,customer_id,kind,dedupe_key,recipient,message_preview) values('${b}','${protectedId}','manual','historical','919123456789','old');
+    set role authenticated`);
+  assert.equal(await remove(protectedId, "History"), "reminders");
+  await db.exec(`reset role;
+    insert into bills(business_id,customer_id,bill_number,bill_date,due_date,description,total_amount,request_key) values('${b}','${protectedId}','Z99',current_date,current_date,'demo',1,'historybill');
+    insert into payments(business_id,customer_id,amount,payment_method,paid_at,request_key) values('${b}','${protectedId}',1,'cash',now(),'historypay');
+    set role authenticated`);
+  assert.equal(await remove(protectedId, "History"), "ledger");
+  assert.equal(await one(`select count(*)::int from customers where id='${protectedId}'`), 1);
   assert.equal(+(await one("select total_pending from business_dashboard_summary")), 0);
   await db.exec("set app.uid='00000000-0000-4000-8000-000000000002'");
   assert.equal(+(await one("select count(*) from bill_balances")), 0);
