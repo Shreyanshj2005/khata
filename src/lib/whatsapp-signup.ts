@@ -18,23 +18,32 @@ export function loadMeta(config: Config) {
   if (!sdkPromise) {
     sdkPromise = new Promise<MetaSDK>((resolve, reject) => {
       const script = document.createElement("script");
+      const host = window as Window & { FB?: MetaSDK; fbAsyncInit?: () => void };
+      let settled = false;
+      const cleanup = () => {
+        settled = true;
+        clearTimeout(timeout);
+        script.onerror = null;
+        if (host.fbAsyncInit === initialize) delete host.fbAsyncInit;
+      };
       const fail = () => {
+        if (settled) return;
+        cleanup();
         script.remove();
-        reject(Error("Could not load Meta. Check your internet or browser settings and retry."));
+        reject(
+          Error(
+            "Meta sign-in could not load. Check your connection and allow connect.facebook.net for this site, then reload.",
+          ),
+        );
       };
       const timeout = window.setTimeout(fail, 20000);
-      script.async = true;
-      script.src = "https://connect.facebook.net/en_US/sdk.js";
-      script.crossOrigin = "anonymous";
-      script.onerror = () => {
-        clearTimeout(timeout);
-        fail();
-      };
-      script.onload = () => {
-        clearTimeout(timeout);
+      // sdk.js initially exposes a temporary FB stub. Its load event can
+      // fire before the actual login code replaces it and calls fbAsyncInit.
+      function initialize() {
+        if (settled) return;
         try {
-          const sdk = (window as Window & { FB?: MetaSDK }).FB;
-          if (!sdk) return fail();
+          const sdk = host.FB;
+          if (!sdk || typeof sdk.login !== "function") return fail();
           sdk.init({
             appId: config.appId,
             version: config.version,
@@ -42,11 +51,17 @@ export function loadMeta(config: Config) {
             autoLogAppEvents: false,
             cookie: false,
           });
+          cleanup();
           resolve(sdk);
         } catch {
           fail();
         }
-      };
+      }
+      host.fbAsyncInit = initialize;
+      script.async = true;
+      script.src = "https://connect.facebook.net/en_US/sdk.js";
+      script.crossOrigin = "anonymous";
+      script.onerror = fail;
       document.head.appendChild(script);
     }).catch((error) => {
       sdkPromise = undefined;

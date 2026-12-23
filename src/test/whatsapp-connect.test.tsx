@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { WhatsappConnect } from "@/components/whatsapp-connect";
 
@@ -29,7 +29,8 @@ it("shows an administrator notice without downloading Meta when configuration is
 it("opens Meta on one click and passes the signup code and chosen assets to the shop server", async () => {
   vi.stubGlobal("isSecureContext", true);
   const login = vi.fn();
-  vi.stubGlobal("FB", { init: vi.fn(), login });
+  const stub = { init: vi.fn(), login: vi.fn() };
+  vi.stubGlobal("FB", stub);
   api
     .mockResolvedValueOnce({ config: { appId: "321", configId: "456", version: "v23.0" } })
     .mockResolvedValueOnce({ ok: true, templateStatus: "PENDING" });
@@ -40,7 +41,28 @@ it("opens Meta on one click and passes the signup code and chosen assets to the 
     return tag!;
   });
   fireEvent.load(script);
-  fireEvent.click(await screen.findByRole("button", { name: "Connect WhatsApp" }));
+  expect(screen.queryByRole("button", { name: "Connect WhatsApp" })).toBeNull();
+  expect(stub.init).not.toHaveBeenCalled();
+  const init = vi.fn();
+  vi.stubGlobal("FB", { init, login });
+  (window as Window & { fbAsyncInit?: () => void }).fbAsyncInit?.();
+  expect(init).toHaveBeenCalledWith(expect.objectContaining({ appId: "321" }));
+  const connect = await screen.findByRole("button", { name: "Connect WhatsApp" });
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(connect);
+    expect(login).toHaveBeenCalledTimes(1);
+    act(() => vi.advanceTimersByTime(4100));
+    fireEvent.click(screen.getByRole("button", { name: "Open Facebook again" }));
+    expect(login).toHaveBeenCalledTimes(2);
+    login.mock.calls[0]?.[0]({ authResponse: { code: "stale" } });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Waiting for Meta…")).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
   expect(login).toHaveBeenCalledWith(
     expect.any(Function),
     expect.objectContaining({
@@ -49,7 +71,7 @@ it("opens Meta on one click and passes the signup code and chosen assets to the 
       extras: expect.objectContaining({ featureType: "whatsapp_business_app_onboarding" }),
     }),
   );
-  login.mock.calls[0]?.[0]({ authResponse: { code: "tmp" } });
+  login.mock.calls[1]?.[0]({ authResponse: { code: "tmp" } });
   window.dispatchEvent(
     new MessageEvent("message", {
       origin: "https://www.facebook.com",
