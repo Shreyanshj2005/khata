@@ -68,7 +68,7 @@ export function whatsappStatusLabel(status: string): string {
     case "unknown":
       return "Needs review";
     case "cancelled":
-      return "Skipped — paid";
+      return "Cancelled";
     default:
       return status;
   }

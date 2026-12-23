@@ -26,7 +26,8 @@ export const Route = createFileRoute("/")({
       { property: "og:title", content: "Digital Udhaar Khata" },
       {
         property: "og:description",
-        content: "Track who owes your shop money, record bills and payments, and see outstanding balances.",
+        content:
+          "Track who owes your shop money, record bills and payments, and see outstanding balances.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -176,26 +177,30 @@ function AuthPage() {
           </form>
 
           <div className="space-y-3">
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full"
-              disabled={busy}
-              onClick={() => handleSocial("google")}
-            >
-              <GoogleMark className="mr-2 h-4 w-4" />
-              Continue with Google
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full"
-              disabled={busy}
-              onClick={() => handleSocial("lovable")}
-            >
-              <Mail className="mr-2 h-4 w-4" />
-              Continue with Lovable
-            </Button>
+            {import.meta.env["VITE_ENABLE_GOOGLE"] === "true" && (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                disabled={busy}
+                onClick={() => handleSocial("google")}
+              >
+                <GoogleMark className="mr-2 h-4 w-4" />
+                Continue with Google
+              </Button>
+            )}
+            {import.meta.env["VITE_ENABLE_LOVABLE"] === "true" && (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                disabled={busy}
+                onClick={() => handleSocial("lovable")}
+              >
+                <Mail className="mr-2 h-4 w-4" />
+                Continue with Lovable
+              </Button>
+            )}
           </div>
 
           <p className="text-center text-sm text-muted-foreground">

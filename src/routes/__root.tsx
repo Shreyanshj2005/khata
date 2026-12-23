@@ -83,10 +83,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Digital Udhaar Khata" },
-      { name: "description", content: "Track who owes your shop money, record bills and payments, and see outstanding balances." },
+      {
+        name: "description",
+        content:
+          "Track who owes your shop money, record bills and payments, and see outstanding balances.",
+      },
       { name: "author", content: "Digital Udhaar Khata" },
       { property: "og:title", content: "Digital Udhaar Khata" },
-      { property: "og:description", content: "Track who owes your shop money, record bills and payments, and see outstanding balances." },
+      {
+        property: "og:description",
+        content:
+          "Track who owes your shop money, record bills and payments, and see outstanding balances.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },

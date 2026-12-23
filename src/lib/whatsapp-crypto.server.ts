@@ -3,7 +3,9 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 function encryptionKey(): Buffer {
   const value = process.env["WHATSAPP_TOKEN_ENCRYPTION_KEY"];
   if (!value || !/^[0-9a-fA-F]{64}$/.test(value)) {
-    throw new Error("WHATSAPP_TOKEN_ENCRYPTION_KEY must be a 32-byte key encoded as 64 hex characters.");
+    throw new Error(
+      "WHATSAPP_TOKEN_ENCRYPTION_KEY must be a 32-byte key encoded as 64 hex characters.",
+    );
   }
   return Buffer.from(value, "hex");
 }

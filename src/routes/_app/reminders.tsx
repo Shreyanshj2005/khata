@@ -66,10 +66,13 @@ function RemindersPage() {
     mutationFn: connectAccount,
     onSuccess: async (result) => {
       setAccessToken("");
-      toast.success(`WhatsApp connected${result.phoneNumber ? `: ${result.phoneNumber}` : ""}. Template status: ${result.templateStatus}.`);
+      toast.success(
+        `WhatsApp connected${result.phoneNumber ? `: ${result.phoneNumber}` : ""}. Template status: ${result.templateStatus}.`,
+      );
       await refresh();
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not connect WhatsApp."),
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Could not connect WhatsApp."),
   });
 
   const disconnectMutation = useMutation({
@@ -78,7 +81,8 @@ function RemindersPage() {
       toast.success("WhatsApp account disconnected.");
       await refresh();
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not disconnect WhatsApp."),
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Could not disconnect WhatsApp."),
   });
 
   const syncMutation = useMutation({
@@ -145,7 +149,11 @@ function RemindersPage() {
           </p>
         </div>
         <Badge variant={canEnable ? "default" : "secondary"}>
-          {settings?.reminders_enabled && canEnable ? "Automation on" : "Setup required"}
+          {settings?.reminders_enabled && canEnable
+            ? "Enabled"
+            : canEnable
+              ? "Off"
+              : "Setup required"}
         </Badge>
       </div>
 
@@ -165,32 +173,81 @@ function RemindersPage() {
             className="grid gap-3 rounded-xl border border-border p-4"
             onSubmit={(event) => {
               event.preventDefault();
-              connectMutation.mutate({ data: { businessId: business.businessId, phoneNumberId, whatsappBusinessAccountId, accessToken } });
+              connectMutation.mutate({
+                data: {
+                  businessId: business.businessId,
+                  phoneNumberId,
+                  whatsappBusinessAccountId,
+                  accessToken,
+                },
+              });
             }}
           >
             <div>
-              <p className="text-sm font-semibold text-foreground">Connect this shop's own WhatsApp number</p>
-              <p className="mt-1 text-xs text-muted-foreground">Enter the Meta WhatsApp Cloud API details for this business. The access token is encrypted on the server and never returned to the browser.</p>
+              <p className="text-sm font-semibold text-foreground">
+                Connect this shop's own WhatsApp number
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Enter the Meta WhatsApp Cloud API details for this business. The access token is
+                encrypted on the server and never returned to the browser.
+              </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="wa-phone-id">Phone Number ID</Label>
-                <Input id="wa-phone-id" value={phoneNumberId} onChange={(event) => setPhoneNumberId(event.target.value)} placeholder="Meta Phone Number ID" required />
+                <Input
+                  id="wa-phone-id"
+                  value={phoneNumberId}
+                  onChange={(event) => setPhoneNumberId(event.target.value)}
+                  placeholder="Meta Phone Number ID"
+                  required
+                />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="wa-waba-id">WhatsApp Business Account ID</Label>
-                <Input id="wa-waba-id" value={whatsappBusinessAccountId} onChange={(event) => setWhatsappBusinessAccountId(event.target.value)} placeholder="Meta WABA ID" required />
+                <Input
+                  id="wa-waba-id"
+                  value={whatsappBusinessAccountId}
+                  onChange={(event) => setWhatsappBusinessAccountId(event.target.value)}
+                  placeholder="Meta WABA ID"
+                  required
+                />
               </div>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="wa-access-token">System User Access Token</Label>
-              <Input id="wa-access-token" type="password" autoComplete="off" value={accessToken} onChange={(event) => setAccessToken(event.target.value)} placeholder={connected ? "Enter a new token only to replace it" : "Paste the Meta access token"} required />
+              <Input
+                id="wa-access-token"
+                type="password"
+                autoComplete="off"
+                value={accessToken}
+                onChange={(event) => setAccessToken(event.target.value)}
+                placeholder={
+                  connected ? "Enter a new token only to replace it" : "Paste the Meta access token"
+                }
+                required
+              />
             </div>
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={connectMutation.isPending}>
-                {connectMutation.isPending ? "Connecting…" : connected ? "Update WhatsApp connection" : "Connect WhatsApp"}
+                {connectMutation.isPending
+                  ? "Connecting…"
+                  : connected
+                    ? "Update WhatsApp connection"
+                    : "Connect WhatsApp"}
               </Button>
-              {connected ? <Button type="button" variant="outline" disabled={disconnectMutation.isPending} onClick={() => disconnectMutation.mutate({ data: { businessId: business.businessId } })}>Disconnect</Button> : null}
+              {connected ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={disconnectMutation.isPending}
+                  onClick={() =>
+                    disconnectMutation.mutate({ data: { businessId: business.businessId } })
+                  }
+                >
+                  Disconnect
+                </Button>
+              ) : null}
             </div>
           </form>
 
@@ -270,7 +327,7 @@ function RemindersPage() {
               <p className="text-sm font-medium text-foreground">Automatic payment reminders</p>
               <p className="text-xs text-muted-foreground">
                 {canEnable
-                  ? "Eligible bills are checked throughout the day."
+                  ? "Requires a running scheduler. Confirm all intended recipients have opted in. Blank WhatsApp numbers use the mobile number."
                   : "Available after connection and template approval."}
               </p>
             </div>

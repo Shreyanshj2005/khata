@@ -1,5 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { TallyPanel } from "@/components/tally-panel";
 import { useState } from "react";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -51,6 +52,7 @@ function BillsPage() {
         </p>
       </div>
 
+      <TallyPanel key={business.businessId} bills={bills} customers={customers} />
       <Tabs defaultValue="outstanding">
         <TabsList>
           <TabsTrigger value="outstanding">Outstanding ({unpaid.length})</TabsTrigger>

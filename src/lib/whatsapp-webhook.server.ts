@@ -25,6 +25,7 @@ const inboundMessageSchema = z
 
 const changeSchema = z
   .object({
+    field: z.string().optional(),
     value: z.unknown(),
   })
   .loose();
@@ -35,15 +36,20 @@ const payloadSchema = z
   })
   .loose();
 
-function valuesFromPayload(payload: unknown): { value: unknown; whatsappBusinessAccountId?: string }[] {
+function valuesFromPayload(
+  payload: unknown,
+): { field: string | undefined; value: unknown; whatsappBusinessAccountId?: string }[] {
   const parsed = payloadSchema.parse(payload);
-  return parsed.entry.flatMap((entry) => entry.changes.map((change) => {
-    const whatsappBusinessAccountId = (entry as { id?: string }).id;
-    return {
-      value: change.value,
-      ...(whatsappBusinessAccountId ? { whatsappBusinessAccountId } : {}),
-    };
-  }));
+  return parsed.entry.flatMap((entry) =>
+    entry.changes.map((change) => {
+      const whatsappBusinessAccountId = (entry as { id?: string }).id;
+      return {
+        value: change.value,
+        field: change.field,
+        ...(whatsappBusinessAccountId ? { whatsappBusinessAccountId } : {}),
+      };
+    }),
+  );
 }
 
 function providerTimestamp(timestamp: string | undefined, fallback: string): string {
@@ -124,7 +130,15 @@ async function updateTemplateStatus(value: unknown, whatsappBusinessAccountId?: 
   }
 }
 
-async function updateAccountState(value: unknown) {
+async function updateAccountState(value: unknown, waba?: string) {
+  if (!waba) return;
+  const { data, error: readError } = await supabaseAdmin
+    .from("whatsapp_accounts")
+    .select("business_id")
+    .eq("whatsapp_business_account_id", waba);
+  if (readError) throw new Error(readError.message);
+  if (!data?.length) return;
+  const ids = data.map((a) => a.business_id);
   const parsed = z
     .object({
       event: z.string(),
@@ -145,6 +159,7 @@ async function updateAccountState(value: unknown) {
         reminders_enabled: false,
         updated_at: new Date().toISOString(),
       })
+      .in("business_id", ids)
       .neq("connection_state", "not_connected");
     if (error) throw new Error(error.message);
   }
@@ -157,6 +172,7 @@ async function updateAccountState(value: unknown) {
         reminders_enabled: false,
         updated_at: new Date().toISOString(),
       })
+      .in("business_id", ids)
       .eq("connected_phone_number", normalizeWhatsappNumber(parsed.phone_number));
     if (error) throw new Error(error.message);
   }
@@ -165,6 +181,7 @@ async function updateAccountState(value: unknown) {
     const { error } = await supabaseAdmin
       .from("whatsapp_settings")
       .update({ connection_state: "connected", updated_at: new Date().toISOString() })
+      .in("business_id", ids)
       .eq("connection_state", "disabled");
     if (error) throw new Error(error.message);
   }
@@ -181,15 +198,23 @@ async function processPayload(
   for (const item of values) {
     const value = item.value;
     if (event === "whatsapp.status") {
+      if (item.field === "account_update") {
+        await updateAccountState(value, item.whatsappBusinessAccountId);
+        continue;
+      }
+      if (item.field === "messages") await storeInboundMessages(value, receivedAt);
       waiting = (await applyStatusValue(value, deliveryId, receivedAt)) || waiting;
-      const templateUpdate = z.object({ event: z.string(), message_template_name: z.string() }).loose().safeParse(value);
+      const templateUpdate = z
+        .object({ event: z.string(), message_template_name: z.string() })
+        .loose()
+        .safeParse(value);
       if (templateUpdate.success) await updateTemplateStatus(value, item.whatsappBusinessAccountId);
     } else if (event === "whatsapp.message") {
       await storeInboundMessages(value, receivedAt);
     } else if (event === "whatsapp.template_status") {
       await updateTemplateStatus(value, item.whatsappBusinessAccountId);
     } else if (event === "whatsapp.account_update") {
-      await updateAccountState(value);
+      await updateAccountState(value, item.whatsappBusinessAccountId);
     }
   }
   return waiting;
@@ -303,7 +328,9 @@ export async function reconcileWhatsappCallbacksForMessage(providerMessageId: st
         .object({ statuses: z.array(statusSchema).default([]) })
         .loose()
         .safeParse(value);
-      return parsed.success && parsed.data.statuses.some((status) => status.id === providerMessageId);
+      return (
+        parsed.success && parsed.data.statuses.some((status) => status.id === providerMessageId)
+      );
     });
     if (applies) await processWhatsappWebhookEvent(row.id);
   }

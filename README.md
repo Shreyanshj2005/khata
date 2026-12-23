@@ -1,83 +1,61 @@
-# Digital Udhaar Khata
+# Digital Udhaar Khata • Node + Supabase
 
-A lightweight, multi-business digital credit ledger for Indian shops. It uses React, TanStack Start, Supabase Auth/Postgres and the official Meta WhatsApp Cloud API. Each shop connects its own WhatsApp Business account; there is no shared sender number.
+**For automatic TallyPrime synchronization, follow [DESKTOP-SETUP.md](DESKTOP-SETUP.md).** For a working desktop sync installation, apply only setup/05-customer-ledgers.sql. For an existing Khata without desktop sync, install 04 then 05. New debtor ledgers are imported automatically before bills. Confirm WhatsApp opt-in from the customer page. Section 4 below covers manual exchange only. Never use both workflows on the same vouchers.
 
-## Core features
+Use Node 24 and npm. Start in the extracted directory containing package.json. This is an application server with API routes. A static file upload cannot run it.
 
-- Email sign-up/sign-in and first-shop setup.
-- Business-isolated customers and balances.
-- Customer khata, bill creation, partial/full payment recording.
-- Dashboard totals, due-today and overdue summaries.
-- WhatsApp reminder queue, manual reminders and delivery history.
-- Per-business WhatsApp account credentials encrypted server-side.
+## 1. Prepare Supabase
 
-## Local setup
+Use one Supabase project for both browser and server. Take a backup before any changes. Use SQL Editor, one whole file at a time.
 
-1. Install Node.js 22 LTS or newer.
-2. Copy `.env.example` to `.env` and fill in the Supabase values.
-3. Keep `SUPABASE_SERVICE_ROLE_KEY`, Meta secrets, token encryption key and cron secret server-side only. Never use a `VITE_` prefix for them.
-4. Apply `drizzle/migrations/0002_per_business_whatsapp_accounts.sql` in the Supabase SQL Editor (existing core schema and WhatsApp reminder migrations must already be applied).
-5. Install and run:
+- **Existing Khata** — run only the read-only setup/00-check-existing.sql first. Compare the output with the application queries. If all core objects exist, skip 01. If all WhatsApp objects already exist, skip 02. If none of the WhatsApp objects exist and core billing is present, run 02. If partially installed, reconcile missing definitions on a staging copy before deploying. If only whatsapp_accounts is absent, use drizzle/migrations/0002_per_business_whatsapp_accounts.sql. Do not replay the old Drizzle scripts after 02.
+- **Empty project** — run setup/01-empty-project.sql, then setup/02-whatsapp-only-if-missing.sql.
+- **Both paths** — when using this server version, apply setup/03-server-settings.sql with the matching WhatsApp schema. It routes settings changes through server checks. Run 00 again and look for MISSING. This inventory cannot verify function behavior, policies or data. Test on staging with the checklist below.
+- Enable email confirmation. Set the Supabase Auth Site URL to your actual HTTPS site and allow its redirect URL including the trailing slash. For the previously selected Hostinger site use https://chosen-white-tiger-47.hostingersite.com/ if still current. Add the local URL printed by Vite for development. Google login is optional via VITE_ENABLE_GOOGLE=true and a configured Supabase Google provider.
 
-   ```bash
-   npm install
-   npm run dev
-   ```
+## 2. Configure the application
 
-## WhatsApp setup per shop
+~~~powershell
+npm ci
+npm run configure
+notepad .env.local
+~~~
 
-Each shop owner/admin opens **Reminders → WhatsApp Business setup** and enters:
+Skip configure if .env.local exists. It creates independent random secrets and refuses to overwrite a file. Set VITE_SUPABASE_URL and SUPABASE_URL to the same project URL. Set both publishable key entries to the same public key. Put the service role or server secret only in SUPABASE_SERVICE_ROLE_KEY. Keep the encryption key stable across redeployments and keep a private backup. Replace the Meta app secret before connecting WhatsApp. Never publish .env.local.
 
-- Meta Phone Number ID
-- WhatsApp Business Account ID (WABA ID)
-- A long-lived System User access token with the required WhatsApp permissions
+~~~powershell
+npm run dev
+~~~
 
-The token is encrypted with AES-256-GCM using `WHATSAPP_TOKEN_ENCRYPTION_KEY` before it is stored in the service-role-only `whatsapp_accounts` table. The browser never reads this table or receives the saved token. Generate a random 32-byte key and encode it as 64 hexadecimal characters.
+Use the printed local URL. Sign up, confirm email, create the shop and add a customer. Open the customer to add a bill. Check Bills → All after refreshing. A new schema posts the initial receipt with the bill in one transaction. Overall payments allocate to the earliest due bills first and then opening debt, possibly creating multiple receipt rows. On an existing database test its allocation rules separately. A payment against a specific bill is preferable when matching Tally.
 
-The Meta app must have WhatsApp product/webhooks configured. Set the webhook callback URL to `https://YOUR_DOMAIN/api/public/whatsapp/webhook`, the verify token to `META_WEBHOOK_VERIFY_TOKEN`, and subscribe the app to WhatsApp message/status and message-template status events. Set `META_APP_SECRET` to the Meta app secret. Confirm the Graph API version in `META_GRAPH_API_VERSION` is currently supported by Meta before deployment.
+## 3. Hostinger and reminders
 
-The shop must create/approve the `khata_payment_reminder` Utility template before enabling automation. Meta approval and an actual connected business number are external prerequisites; the application cannot bypass them.
+Use a continuously running Node app or VPS. Install with npm ci including dev dependencies for the build. Set all environment values in the host before building and at runtime. Rebuild after changing VITE_ values. Build with npm run build and start with npm start (entry scripts/start.mjs). Use the host port. On a VPS keep the process running behind HTTPS. Do not serve the project directory as a public folder.
 
-## Automatic reminder scheduling
+1. Set META_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN, META_GRAPH_API_VERSION (a version supported by your Meta app), WHATSAPP_TOKEN_ENCRYPTION_KEY and REMINDER_CRON_SECRET. Use distinct secrets. Each shop uses its own WhatsApp number and account token under the configured Meta app.
+2. In Meta configure https://YOUR-DOMAIN/api/public/whatsapp/webhook with the verify token. Subscribe the app to the WhatsApp Business Account and enable messages, message_template_status_update and account_update events. Use a token with messaging and management permissions for the correct phone number ID and WhatsApp Business Account ID.
+3. In Reminders connect as owner/admin, submit khata_payment_reminder (en_US) once if absent and refresh until APPROVED. Try one manual reminder with a consenting test recipient. Check for Delivered. Accepted alone proves only provider acceptance.
+4. On one Node instance set REMINDER_WORKER=true and restart with npm start. It calls the local job every minute, up to three messages per run. Check server logs. The worker requires a listener reachable on 127.0.0.1 at PORT or NITRO_PORT. Development mode does not schedule jobs. Alternatively leave the worker off and schedule an external POST to /api/public/jobs/send-reminders with Authorization Bearer plus the cron secret, Content-Type application/json and body {"kind":"reminders"}.
+5. Turn on automatic reminders only after verifying recipient consent for the whole shop. There is no individual opt-out switch. The mobile number is used if WhatsApp is blank. Disable automation if consent is withdrawn. Check outstanding bills before enabling. Jobs use Indian dates, including overnight, with one stage each on the day before, due date and next day. Missed days are not replayed. Only customers receive these reminders. Check the dashboard for shop totals. Review unknown outcomes before retrying.
 
-The app exposes `POST /api/public/jobs/send-reminders`. Configure a Hostinger Cron Job to call it at least hourly (preferably every 15 minutes):
+## 4. TallyPrime XML exchange
 
-```bash
-curl -fsS -X POST 'https://YOUR_DOMAIN/api/public/jobs/send-reminders' \
-  -H 'Authorization: Bearer YOUR_REMINDER_CRON_SECRET' \
-  -H 'Content-Type: application/json' \
-  --data '{"kind":"reminders"}'
-```
+Open Bills → TallyPrime. Test with a backup company. Use this optional reviewed file transfer only for records outside the desktop sync range.
 
-Set the same random value in `REMINDER_CRON_SECRET`. The job queues reminders idempotently, claims a small batch and sends through the WhatsApp account belonging to each bill's business.
+- **Tally to Khata** — export Sales vouchers as XML. Add a customer whose unique name matches the party ledger. Choose the file, select a voucher, check the gross party debit, set due date and initial receipt, and save. Repeat for each wanted sale. The default due date is the sale date. Record later receipts separately before enabling reminders. An existing bill number is skipped. No historical receipts, cancellations, changes, stock or tax lines are applied automatically.
+- **Khata to Tally** — choose one bill, enter existing sales and bank ledger names, then download XML. Use TallyPrime transaction import in the intended company. Use matching customer ledgers with bill-wise tracking, Cash for cash receipts and the selected bank for UPI and transfers. Other payments require manual entry. Choose sale only or receipts only as needed. Receipts exports contain **all linked receipts**, including any previously exported. Never reimport an already posted voucher. No export history is tracked. Review the import report and party balance.
+- Supports plain INR accounting entries with one party debit. Do not use the accounting export for GST or inventory invoices requiring item or tax splits. Compare company names, voucher numbering settings and ledger balances before importing. For a sample use a test customer named Demo Trader and setup/sample-sale.xml on staging only.
 
-## Build and Hostinger deployment
+## 5. Verify
 
-This is a TanStack Start application with server functions, webhook endpoints and scheduled-job endpoints. It is **not a static-only `dist` website**. Deploy it using a Hostinger plan that supports Node.js applications:
-
-```bash
-npm install
+~~~powershell
+npm run typecheck
+npm run lint
+npm test
+npm run db-test
 npm run build
-npm run start
-```
+npm run smoke
+~~~
 
-The Node.js app startup file is `.output/server/index.mjs` (the `start` script launches it). Set all environment variables in Hostinger's Node.js application environment, point the domain to the app, enable HTTPS, and configure the cron job above. Do not upload `.env` to a public web root.
-
-If your Hostinger plan supports only static PHP/shared hosting and does not support a persistent Node.js app, this current TanStack server runtime cannot be deployed there as-is. In that case, move the server functions, WhatsApp webhook and cron worker to Supabase Edge Functions before using static hosting.
-
-## Validation checklist
-
-Before production use, test with a dedicated Meta test number and Supabase test business:
-
-- Sign-up, email confirmation and sign-in.
-- First-shop creation.
-- Add customer and verify customer balances.
-- Create bill with advance payment.
-- Record partial and full payments; confirm balance becomes zero after settlement.
-- Connect a separate WhatsApp account for each test business.
-- Submit and approve the Utility template.
-- Send a manual reminder and confirm delivery callback.
-- Run the cron endpoint and verify one-day-before, due-date and overdue reminders.
-- Confirm no duplicate reminders and no cross-business data access.
-
-No real Meta or Supabase credentials are included in this repository. A production test cannot pass until the owner supplies valid credentials and applies the SQL migration.
+The database test uses isolated PGlite with simulated Supabase identities. The smoke test starts the production build on loopback port 39884 with fake credentials and mocked network calls. It never requires a live Meta or Supabase account. For live acceptance use a test customer, save ₹1,000 with ₹200 received, confirm ₹800 after reload, record ₹300 and confirm ₹500, then settle ₹500 and check reminders stop. Verify a delivery callback and compare a single voucher in a Tally test company before using real records.

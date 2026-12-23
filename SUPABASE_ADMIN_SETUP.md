@@ -4,7 +4,7 @@
 
 The intended project reference is `jdkvkebsltrehpdpaazo`.
 The public URL and publishable key are documented in `.env.example`.
-Copy this file to `.env.local` for local development. Keep private credentials out of source control.
+Run `npm run configure` once to generate `.env.local` and fill in the remaining server settings. Keep private credentials out of source control.
 
 ## Existing database files
 
@@ -14,11 +14,7 @@ The repository contains these WhatsApp migrations under `drizzle/migrations`:
 - `0001_restrict_whatsapp_internal_functions.sql`
 - `0002_per_business_whatsapp_accounts.sql`
 
-The tracked migration directory does not contain an initial core ledger schema migration.
-The application references businesses, business members, customers, bills, payments,
-balance views and ledger functions. Obtain the original core schema from the project
-administrator before attempting a fresh deployment. The WhatsApp files alone are
-insufficient to establish a complete database.
+For a new empty database, follow the numbered SQL instructions in README.md and DESKTOP-SETUP.md. For an existing project, run the read-only inventory in setup/00-check-existing.sql first. Do not replay the initial schema or duplicate the WhatsApp migrations. Check that members can edit their own shop's customer details.
 
 ## Deployment status
 

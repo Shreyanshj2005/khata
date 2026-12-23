@@ -1,0 +1,13 @@
+{
+ "business": "COPY-SHOP-ID-FROM-BILLS",
+ "company": "Exact Tally company name",
+ "port": 9000,
+ "from": "YYYY-MM-DD",
+ "creditDays": 30,
+ "sales": "Sales",
+ "cash": "Cash",
+ "bank": "Bank",
+ "push": true,
+ "pull": true,
+ "importCustomers": true
+}

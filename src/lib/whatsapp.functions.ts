@@ -12,15 +12,16 @@ const businessInput = z.object({ businessId: z.string().uuid() });
 
 export const syncWhatsappSetupFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data) => businessInput.parse(data))
+  .validator((data) => businessInput.parse(data))
   .handler(async ({ data, context }) => {
-    const { data: isMember, error: memberError } = await context.supabase.rpc(
-      "is_business_member",
-      {
-        target_business_id: data.businessId,
-      },
-    );
-    if (memberError || !isMember) throw new Error("You do not have access to this shop.");
+    const { data: member, error: memberError } = await context.supabase
+      .from("business_members")
+      .select("member_role")
+      .eq("business_id", data.businessId)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (memberError || !member || !["admin", "owner"].includes(member.member_role.toLowerCase()))
+      throw Error("Only the shop owner or an admin can manage WhatsApp.");
 
     const { syncWhatsappSetup } = await import("@/lib/whatsapp.server");
     return syncWhatsappSetup(data.businessId);
@@ -28,15 +29,16 @@ export const syncWhatsappSetupFn = createServerFn({ method: "POST" })
 
 export const createWhatsappTemplateFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data) => businessInput.parse(data))
+  .validator((data) => businessInput.parse(data))
   .handler(async ({ data, context }) => {
-    const { data: isMember, error: memberError } = await context.supabase.rpc(
-      "is_business_member",
-      {
-        target_business_id: data.businessId,
-      },
-    );
-    if (memberError || !isMember) throw new Error("You do not have access to this shop.");
+    const { data: member, error: memberError } = await context.supabase
+      .from("business_members")
+      .select("member_role")
+      .eq("business_id", data.businessId)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (memberError || !member || !["admin", "owner"].includes(member.member_role.toLowerCase()))
+      throw Error("Only the shop owner or an admin can manage WhatsApp.");
 
     try {
       const { createWhatsappReminderTemplate } = await import("@/lib/whatsapp.server");
@@ -51,15 +53,16 @@ export const createWhatsappTemplateFn = createServerFn({ method: "POST" })
 
 export const setWhatsappAutomationFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data) => businessInput.extend({ enabled: z.boolean() }).parse(data))
+  .validator((data) => businessInput.extend({ enabled: z.boolean() }).parse(data))
   .handler(async ({ data, context }) => {
-    const { data: isMember, error: memberError } = await context.supabase.rpc(
-      "is_business_member",
-      {
-        target_business_id: data.businessId,
-      },
-    );
-    if (memberError || !isMember) throw new Error("You do not have access to this shop.");
+    const { data: member, error: memberError } = await context.supabase
+      .from("business_members")
+      .select("member_role")
+      .eq("business_id", data.businessId)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (memberError || !member || !["admin", "owner"].includes(member.member_role.toLowerCase()))
+      throw Error("Only the shop owner or an admin can manage WhatsApp.");
 
     if (data.enabled) {
       const { syncWhatsappSetup } = await import("@/lib/whatsapp.server");
@@ -73,7 +76,8 @@ export const setWhatsappAutomationFn = createServerFn({ method: "POST" })
       }
     }
 
-    const { error } = await context.supabase.from("whatsapp_settings").upsert(
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.from("whatsapp_settings").upsert(
       {
         business_id: data.businessId,
         reminders_enabled: data.enabled,
@@ -87,7 +91,7 @@ export const setWhatsappAutomationFn = createServerFn({ method: "POST" })
 
 export const sendManualWhatsappReminderFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data) =>
+  .validator((data) =>
     z
       .object({
         businessId: z.string().uuid(),
@@ -199,12 +203,16 @@ export const sendManualWhatsappReminderFn = createServerFn({ method: "POST" })
 
 export const connectWhatsappAccountFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data) => z.object({
-    businessId: z.string().uuid(),
-    phoneNumberId: z.string().trim().min(3).max(100),
-    whatsappBusinessAccountId: z.string().trim().min(3).max(100),
-    accessToken: z.string().trim().min(20).max(5000),
-  }).parse(data))
+  .validator((data) =>
+    z
+      .object({
+        businessId: z.string().uuid(),
+        phoneNumberId: z.string().trim().min(3).max(100),
+        whatsappBusinessAccountId: z.string().trim().min(3).max(100),
+        accessToken: z.string().trim().min(20).max(5000),
+      })
+      .parse(data),
+  )
   .handler(async ({ data, context }) => {
     const { data: membership, error: memberError } = await context.supabase
       .from("business_members")
@@ -220,24 +228,31 @@ export const connectWhatsappAccountFn = createServerFn({ method: "POST" })
     const { encryptWhatsappToken } = await import("@/lib/whatsapp-crypto.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const encrypted = encryptWhatsappToken(data.accessToken);
-    const { error } = await supabaseAdmin.from("whatsapp_accounts").upsert({
-      business_id: data.businessId,
-      phone_number_id: data.phoneNumberId,
-      whatsapp_business_account_id: data.whatsappBusinessAccountId,
-      ...encrypted,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: "business_id" });
+    const { error } = await supabaseAdmin.from("whatsapp_accounts").upsert(
+      {
+        business_id: data.businessId,
+        phone_number_id: data.phoneNumberId,
+        whatsapp_business_account_id: data.whatsappBusinessAccountId,
+        ...encrypted,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id" },
+    );
     if (error) throw new Error(error.message);
 
     const { syncWhatsappSetup } = await import("@/lib/whatsapp.server");
     const result = await syncWhatsappSetup(data.businessId);
     if (!result.ok) throw new Error(result.error);
-    return { ok: true as const, phoneNumber: result.phoneNumber, templateStatus: result.templateStatus };
+    return {
+      ok: true as const,
+      phoneNumber: result.phoneNumber,
+      templateStatus: result.templateStatus,
+    };
   });
 
 export const disconnectWhatsappAccountFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data) => businessInput.parse(data))
+  .validator((data) => businessInput.parse(data))
   .handler(async ({ data, context }) => {
     const { data: membership, error: memberError } = await context.supabase
       .from("business_members")
@@ -250,17 +265,23 @@ export const disconnectWhatsappAccountFn = createServerFn({ method: "POST" })
       throw new Error("Only the shop owner or an admin can disconnect WhatsApp.");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.from("whatsapp_accounts").delete().eq("business_id", data.businessId);
+    const { error } = await supabaseAdmin
+      .from("whatsapp_accounts")
+      .delete()
+      .eq("business_id", data.businessId);
     if (error) throw new Error(error.message);
-    const { error: settingsError } = await supabaseAdmin.from("whatsapp_settings").upsert({
-      business_id: data.businessId,
-      connection_state: "not_connected",
-      reminders_enabled: false,
-      connected_phone_number: null,
-      template_status: "NOT_CREATED",
-      last_setup_error: null,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: "business_id" });
+    const { error: settingsError } = await supabaseAdmin.from("whatsapp_settings").upsert(
+      {
+        business_id: data.businessId,
+        connection_state: "not_connected",
+        reminders_enabled: false,
+        connected_phone_number: null,
+        template_status: "NOT_CREATED",
+        last_setup_error: null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id" },
+    );
     if (settingsError) throw new Error(settingsError.message);
     return { ok: true as const };
   });

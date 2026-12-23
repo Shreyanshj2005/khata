@@ -59,18 +59,32 @@ export const dashboardQueryOptions = (businessId: string) =>
     },
   });
 
+async function allRows<T>(
+  fetchPage: (
+    offset: number,
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+) {
+  const rows: T[] = [];
+  while (true) {
+    const { data, error } = await fetchPage(rows.length);
+    if (error) throw Error(error.message);
+    rows.push(...(data ?? []));
+    if (!data || data.length < 500) return rows;
+  }
+}
 export const customersQueryOptions = (businessId: string) =>
   queryOptions({
     queryKey: customerKeys(businessId),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("customer_balances")
-        .select("*")
-        .eq("business_id", businessId)
-        .order("balance_due", { ascending: false });
-
-      if (error) throw new Error(error.message);
-      return data ?? [];
+      return allRows((offset) =>
+        supabase
+          .from("customer_balances")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("balance_due", { ascending: false })
+          .order("customer_id")
+          .range(offset, offset + 499),
+      );
     },
   });
 
@@ -78,14 +92,15 @@ export const billsQueryOptions = (businessId: string) =>
   queryOptions({
     queryKey: ["bills", businessId],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("bill_balances")
-        .select("*")
-        .eq("business_id", businessId)
-        .order("bill_date", { ascending: false });
-
-      if (error) throw new Error(error.message);
-      return data ?? [];
+      return allRows((offset) =>
+        supabase
+          .from("bill_balances")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("bill_date", { ascending: false })
+          .order("bill_id")
+          .range(offset, offset + 499),
+      );
     },
   });
 
@@ -139,33 +154,23 @@ export const whatsappOverviewQueryOptions = (businessId: string) =>
   queryOptions({
     queryKey: ["whatsapp", businessId],
     queryFn: async () => {
-      const [settings, messages, customers, bills] = await Promise.all([
+      const [settings, messages] = await Promise.all([
         supabase.from("whatsapp_settings").select("*").eq("business_id", businessId).maybeSingle(),
         supabase
           .from("whatsapp_messages")
-          .select("*")
+          .select("*, customers(name), bills(bill_number)")
           .eq("business_id", businessId)
           .order("created_at", { ascending: false })
           .limit(50),
-        supabase.from("customers").select("id, name").eq("business_id", businessId),
-        supabase.from("bills").select("id, bill_number").eq("business_id", businessId),
       ]);
-
       if (settings.error) throw new Error(settings.error.message);
       if (messages.error) throw new Error(messages.error.message);
-      if (customers.error) throw new Error(customers.error.message);
-      if (bills.error) throw new Error(bills.error.message);
-
-      const customerNames = new Map(
-        (customers.data ?? []).map((customer) => [customer.id, customer.name]),
-      );
-      const billNumbers = new Map((bills.data ?? []).map((bill) => [bill.id, bill.bill_number]));
       return {
         settings: settings.data,
         messages: (messages.data ?? []).map((message) => ({
           ...message,
-          customerName: customerNames.get(message.customer_id) ?? "Customer",
-          billNumber: billNumbers.get(message.bill_id ?? "") ?? "Bill",
+          customerName: message.customers?.name ?? "Customer",
+          billNumber: message.bills?.bill_number ?? "Bill",
         })),
       };
     },
@@ -198,6 +203,7 @@ export async function addCustomer(businessId: string, input: NewCustomer): Promi
 }
 
 export type NewBill = {
+  requestKey?: string;
   customerId: string;
   billNumber: string;
   billDate: string;
@@ -221,7 +227,7 @@ export async function addBill(businessId: string, input: NewBill): Promise<void>
     p_payment_method: input.paymentMethod,
     p_due_date: input.dueDate || input.billDate,
     p_notes: input.notes.trim(),
-    p_request_key: crypto.randomUUID(),
+    p_request_key: input.requestKey ?? crypto.randomUUID(),
   });
   if (error) throw new Error(error.message);
 }
@@ -242,7 +248,7 @@ export async function recordPayment(businessId: string, input: NewPayment): Prom
     p_bill_id: input.billId,
     p_amount: input.amount,
     p_payment_method: input.paymentMethod,
-    p_paid_at: new Date(`${input.paidAt}T12:00:00`).toISOString(),
+    p_paid_at: new Date(`${input.paidAt}T12:00:00+05:30`).toISOString(),
     p_notes: input.notes.trim(),
     p_request_key: crypto.randomUUID(),
   } as unknown as RecordPaymentArgs;

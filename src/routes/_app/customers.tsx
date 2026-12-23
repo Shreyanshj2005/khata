@@ -43,7 +43,10 @@ export const Route = createFileRoute("/_app/customers")({
 
 function CustomersPage() {
   const business = useBusiness();
-  const { data: customers } = useSuspenseQuery(customersQueryOptions(business.businessId));
+  const { data: customers } = useSuspenseQuery({
+    ...customersQueryOptions(business.businessId),
+    refetchInterval: 60000,
+  });
   const [search, setSearch] = useState("");
 
   const filtered = customers.filter((customer) => {
@@ -172,9 +175,7 @@ function AddCustomerDialog() {
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add customer</DialogTitle>
-          <DialogDescription>
-            Only your shop can see this customer's records.
-          </DialogDescription>
+          <DialogDescription>Only your shop can see this customer's records.</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">

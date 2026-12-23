@@ -1,3 +1,4 @@
+import { TallyContact } from "@/components/tally-contact";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
@@ -56,7 +57,10 @@ export const Route = createFileRoute("/_app/customer/$id")({
 function CustomerDetailPage() {
   const { id } = Route.useParams();
   const business = useBusiness();
-  const { data } = useSuspenseQuery(customerDetailQueryOptions(business.businessId, id));
+  const { data } = useSuspenseQuery({
+    ...customerDetailQueryOptions(business.businessId, id),
+    refetchInterval: 60000,
+  });
 
   if (!data.customer) {
     return (
@@ -132,7 +136,7 @@ function CustomerDetailPage() {
             mobile={customer.mobile ?? ""}
             whatsapp={customer.whatsapp_number ?? ""}
           />
-          <AddBillDialog customerId={customer.customer_id ?? id} billCount={data.bills.length} />
+          <AddBillDialog customerId={customer.customer_id ?? id} />
           <RecordPaymentDialog
             customerId={customer.customer_id ?? id}
             outstanding={balance}
@@ -154,6 +158,7 @@ function CustomerDetailPage() {
         currency={business.currencyCode}
       />
 
+      <TallyContact id={id} mobile={customer.mobile ?? ""} />
       <Tabs defaultValue="bills">
         <TabsList>
           <TabsTrigger value="bills">Bills ({data.bills.length})</TabsTrigger>
@@ -309,12 +314,15 @@ function MiniStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function AddBillDialog({ customerId, billCount }: { customerId: string; billCount: number }) {
+function nextNumber() {
+  return "B-" + crypto.randomUUID().slice(0, 13).toUpperCase();
+}
+function AddBillDialog({ customerId }: { customerId: string }) {
   const business = useBusiness();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [billNumber, setBillNumber] = useState(`BILL-${String(billCount + 1).padStart(4, "0")}`);
+  const [billNumber, setBillNumber] = useState(nextNumber);
   const [billDate, setBillDate] = useState(todayISO());
   const [dueDate, setDueDate] = useState(todayISO());
   const [description, setDescription] = useState("");
@@ -352,6 +360,7 @@ function AddBillDialog({ customerId, billCount }: { customerId: string; billCoun
       });
       toast.success("Bill saved.");
       setOpen(false);
+      setBillNumber(nextNumber());
       setDescription("");
       setTotalAmount("");
       setAmountReceived("0");
@@ -525,6 +534,7 @@ function RecordPaymentDialog({
       });
       toast.success("Payment recorded.");
       setOpen(false);
+      setBillId("overall");
       setAmount("");
       setNotes("");
       await queryClient.invalidateQueries({

@@ -19,15 +19,14 @@ export function formatDate(value: string | null | undefined): string {
 }
 
 export function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 }
 
 /** Days past the due date. Negative means still in the future, zero means due today. */
 export function daysOverdue(dueDate: string | null | undefined): number | null {
   if (!dueDate) return null;
-  const due = new Date(`${dueDate}T00:00:00`);
+  const due = new Date(`${dueDate}T00:00:00Z`);
   if (Number.isNaN(due.getTime())) return null;
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const today = new Date(todayISO());
   return Math.round((today.getTime() - due.getTime()) / 86_400_000);
 }

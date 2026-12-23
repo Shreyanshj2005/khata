@@ -12,7 +12,7 @@ export const Route = createFileRoute("/api/public/jobs/send-reminders")({
         const authFailure = await authenticateCronRequest(request);
         if (authFailure) return authFailure;
 
-        const parsed = bodySchema.safeParse(await request.json());
+        const parsed = bodySchema.safeParse(await request.json().catch(() => null));
         if (!parsed.success)
           return Response.json({ ok: false, error: "Invalid job body" }, { status: 400 });
 

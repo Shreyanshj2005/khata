@@ -5,11 +5,11 @@ import { daysOverdue, formatMoney } from "@/lib/money";
 // The khata must only call a bill "overdue" after its due date has passed.
 // A bill due today is still due today, not overdue.
 describe("overdue rule", () => {
-  const today = new Date();
+  const today = new Date(Date.now() + 19800000);
   const iso = (offsetDays: number) => {
-    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offsetDays);
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
-      date.getDate(),
+    const date = new Date(today.getTime() + offsetDays * 86400000);
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(
+      date.getUTCDate(),
     ).padStart(2, "0")}`;
   };
 
