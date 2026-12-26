@@ -47,6 +47,7 @@ export const businessesQueryOptions = (userId: string) =>
 export const dashboardQueryOptions = (businessId: string) =>
   queryOptions({
     queryKey: ["dashboard", businessId],
+    refetchInterval: 60_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("business_dashboard_summary")
@@ -75,6 +76,7 @@ async function allRows<T>(
 export const customersQueryOptions = (businessId: string) =>
   queryOptions({
     queryKey: customerKeys(businessId),
+    refetchInterval: 60_000,
     queryFn: async () => {
       return allRows((offset) =>
         supabase
@@ -91,6 +93,7 @@ export const customersQueryOptions = (businessId: string) =>
 export const billsQueryOptions = (businessId: string) =>
   queryOptions({
     queryKey: ["bills", businessId],
+    refetchInterval: 60_000,
     queryFn: async () => {
       return allRows((offset) =>
         supabase
@@ -107,6 +110,7 @@ export const billsQueryOptions = (businessId: string) =>
 export const customerDetailQueryOptions = (businessId: string, customerId: string) =>
   queryOptions({
     queryKey: ["customer", businessId, customerId],
+    refetchInterval: 60_000,
     queryFn: async () => {
       const [balance, bills, payments, reminders] = await Promise.all([
         supabase

@@ -1,3 +1,5 @@
+import { samplePng } from "./bill-sample.server";
+import { loadPhoto, verifyRecipient } from "./bill-photo.server";
 import { z } from "zod";
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -6,6 +8,7 @@ import {
   WHATSAPP_TEMPLATE_BODY,
   WHATSAPP_TEMPLATE_LANGUAGE,
   WHATSAPP_TEMPLATE_NAME,
+  PHOTO_TEMPLATE,
   buildReminderBody,
   reminderTemplateParameters,
 } from "@/lib/whatsapp-shared";
@@ -16,6 +19,7 @@ type WhatsAppAccount = Database["public"]["Tables"]["whatsapp_accounts"]["Row"];
 
 export type WhatsAppSendResult = { status: string; error?: string };
 
+class PhotoError extends Error {}
 class WhatsAppProviderError extends Error {
   constructor(message: string) {
     super(message);
@@ -90,9 +94,78 @@ const sendSchema = z
   .object({ messages: z.array(z.object({ id: z.string() }).passthrough()).min(1) })
   .passthrough();
 
-export async function syncWhatsappSetup(businessId: string) {
+async function selectedTemplate(id: string) {
+  const { data, error } = await supabaseAdmin
+    .from("whatsapp_settings")
+    .select("template_name")
+    .eq("business_id", id)
+    .maybeSingle();
+  if (error) throw Error("Could not check reminder format.");
+  return data?.template_name === PHOTO_TEMPLATE ? PHOTO_TEMPLATE : WHATSAPP_TEMPLATE_NAME;
+}
+
+async function uploadSample(account: Awaited<ReturnType<typeof getAccount>>) {
+  const bytes = Buffer.from(samplePng, "base64");
+  const app = process.env["META_APP_ID"]?.trim();
+  if (!app || !/^\d+$/.test(app))
+    throw Error("Configure META_APP_ID before creating the bill photo template.");
+  const session = await metaRequest<{ id: string }>(
+    account,
+    `/${app}/uploads?file_name=sample.png&file_type=image%2Fpng&file_length=${bytes.length}`,
+    "POST",
+  );
+  if (!session.id?.startsWith("upload:")) throw Error("Meta could not start sample upload.");
+  const res = await fetch(graphBaseUrl() + "/" + session.id, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(18000),
+    headers: {
+      Authorization: "OAuth " + account.accessToken,
+      file_offset: "0",
+      "Content-Type": "application/octet-stream",
+    },
+    body: bytes,
+  });
+  const handle = res.ok ? (await res.json()).h : null;
+  if (typeof handle !== "string" || !handle) throw Error("Meta rejected the sample bill image.");
+  return handle;
+}
+export async function photoHeader(message: ClaimedMessage, phone: string, token: string) {
+  if (message.template_name !== PHOTO_TEMPLATE) return [];
+  const key = {
+    billId: message.bill_id,
+    businessId: message.business_id,
+    customerId: message.customer_id,
+  };
+  const blob = await loadPhoto(key);
+  await verifyRecipient(key, message.recipient, message.amount_due);
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", "image/jpeg");
+  form.append("file", blob, "bill.jpg");
+  const res = await fetch(graphBaseUrl() + "/" + encodeURIComponent(phone) + "/media", {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(18000),
+    headers: { Authorization: "Bearer " + token },
+    body: form,
+  });
+  const id = res.ok ? (await res.json()).id : null;
+  if (typeof id !== "string" || !/^\d+$/.test(id))
+    throw Error("WhatsApp rejected the bill photo. Check the number and media permissions.");
+  await verifyRecipient(key, message.recipient, message.amount_due);
+  return [{ type: "header", parameters: [{ type: "image", image: { id } }] }];
+}
+
+export async function syncWhatsappSetup(businessId: string, photo?: boolean) {
   try {
     const account = await getAccount(businessId);
+    const templateName =
+      photo === undefined
+        ? await selectedTemplate(businessId)
+        : photo
+          ? PHOTO_TEMPLATE
+          : WHATSAPP_TEMPLATE_NAME;
     const [phonePayload, templatePayload] = await Promise.all([
       metaRequest<unknown>(
         account,
@@ -100,21 +173,21 @@ export async function syncWhatsappSetup(businessId: string) {
       ),
       metaRequest<unknown>(
         account,
-        `/${encodeURIComponent(account.whatsapp_business_account_id)}/message_templates?name=${encodeURIComponent(WHATSAPP_TEMPLATE_NAME)}&fields=name,status,language&limit=100`,
+        `/${encodeURIComponent(account.whatsapp_business_account_id)}/message_templates?name=${encodeURIComponent(templateName)}&fields=name,status,language&limit=100`,
       ),
     ]);
     const phone = phoneSchema.parse(phonePayload);
     const templates = templateSchema.parse(templatePayload);
     const template = templates.data.find(
-      (item) =>
-        item.name === WHATSAPP_TEMPLATE_NAME && item.language === WHATSAPP_TEMPLATE_LANGUAGE,
+      (item) => item.name === templateName && item.language === WHATSAPP_TEMPLATE_LANGUAGE,
     );
     const { error } = await supabaseAdmin.from("whatsapp_settings").upsert(
       {
         business_id: businessId,
         connection_state: "connected",
+        ...(photo === undefined ? {} : { reminders_enabled: false }),
         connected_phone_number: phone.display_phone_number?.replace(/\D/g, "") || null,
-        template_name: WHATSAPP_TEMPLATE_NAME,
+        template_name: templateName,
         template_language: WHATSAPP_TEMPLATE_LANGUAGE,
         template_status: template?.status ?? "NOT_CREATED",
         last_setup_error: null,
@@ -155,18 +228,31 @@ export async function syncWhatsappSetup(businessId: string) {
 
 export async function createWhatsappReminderTemplate(businessId: string) {
   const account = await getAccount(businessId);
+  const templateName = await selectedTemplate(businessId);
   const payload = await metaRequest<unknown>(
     account,
     `/${encodeURIComponent(account.whatsapp_business_account_id)}/message_templates`,
     "POST",
     {
-      name: WHATSAPP_TEMPLATE_NAME,
+      name: templateName,
       language: WHATSAPP_TEMPLATE_LANGUAGE,
       category: "UTILITY",
       components: [
+        ...(templateName === PHOTO_TEMPLATE
+          ? [
+              {
+                type: "HEADER",
+                format: "IMAGE",
+                example: { header_handle: [await uploadSample(account)] },
+              },
+            ]
+          : []),
         {
           type: "BODY",
-          text: WHATSAPP_TEMPLATE_BODY,
+          text:
+            templateName === PHOTO_TEMPLATE
+              ? "Your bill is attached. " + WHATSAPP_TEMPLATE_BODY
+              : WHATSAPP_TEMPLATE_BODY,
           example: {
             body_text: [
               ["Ramesh Kumar", "Sharma General Store", "500.00", "BILL-0001", "18 Dec 2026"],
@@ -183,7 +269,7 @@ export async function createWhatsappReminderTemplate(businessId: string) {
   const { error } = await supabaseAdmin.from("whatsapp_settings").upsert(
     {
       business_id: businessId,
-      template_name: WHATSAPP_TEMPLATE_NAME,
+      template_name: templateName,
       template_language: WHATSAPP_TEMPLATE_LANGUAGE,
       template_status: result.status ?? "PENDING",
       last_setup_error: null,
@@ -209,6 +295,11 @@ async function sendClaimedMessage(message: ClaimedMessage): Promise<WhatsAppSend
   });
   try {
     const account = await getAccount(message.business_id);
+    const header = await photoHeader(message, account.phone_number_id, account.accessToken).catch(
+      (error) => {
+        throw new PhotoError(error instanceof Error ? error.message : "Bill photo unavailable.");
+      },
+    );
     const payload = await metaRequest<unknown>(
       account,
       `/${encodeURIComponent(account.phone_number_id)}/messages`,
@@ -221,6 +312,7 @@ async function sendClaimedMessage(message: ClaimedMessage): Promise<WhatsAppSend
           name: message.template_name,
           language: { code: message.template_language },
           components: [
+            ...header,
             {
               type: "body",
               parameters: reminderTemplateParameters({
@@ -247,7 +339,10 @@ async function sendClaimedMessage(message: ClaimedMessage): Promise<WhatsAppSend
         provider_message_id: providerMessageId,
         status: "accepted",
         accepted_at: new Date().toISOString(),
-        message_preview: body,
+        message_preview:
+          message.template_name === PHOTO_TEMPLATE
+            ? "[Bill photo] Your bill is attached. " + body
+            : body,
         last_error: null,
         updated_at: new Date().toISOString(),
       })
@@ -263,13 +358,21 @@ async function sendClaimedMessage(message: ClaimedMessage): Promise<WhatsAppSend
     return { status: "accepted" };
   } catch (error) {
     const messageText = error instanceof Error ? error.message : "WhatsApp sending failed.";
-    const status = error instanceof WhatsAppProviderError ? "failed" : "unknown";
+    const status =
+      error instanceof PhotoError
+        ? "cancelled"
+        : error instanceof WhatsAppProviderError
+          ? "failed"
+          : "unknown";
     const { error: updateError } = await supabaseAdmin
       .from("whatsapp_messages")
       .update({
         status,
         last_error: messageText,
-        message_preview: body,
+        message_preview:
+          message.template_name === PHOTO_TEMPLATE
+            ? "[Bill photo] Your bill is attached. " + body
+            : body,
         next_attempt_at: retryDate(1),
         updated_at: new Date().toISOString(),
       })

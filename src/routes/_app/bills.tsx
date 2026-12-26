@@ -1,3 +1,4 @@
+import { BillPhoto } from "@/components/bill-photo";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { TallyPanel } from "@/components/tally-panel";
@@ -145,6 +146,13 @@ function BillList({
                     </span>
                   </span>
                 </Link>
+                {bill.bill_id && bill.customer_id && (
+                  <BillPhoto
+                    billId={bill.bill_id}
+                    customerId={bill.customer_id}
+                    label={[namesById.get(bill.customer_id), bill.bill_number].join(" · ")}
+                  />
+                )}
               </li>
             );
           })}

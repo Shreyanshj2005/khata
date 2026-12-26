@@ -12,7 +12,7 @@ const businessInput = z.object({ businessId: z.string().uuid() });
 
 export const syncWhatsappSetupFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((data) => businessInput.parse(data))
+  .validator((data) => businessInput.extend({ photo: z.boolean().optional() }).parse(data))
   .handler(async ({ data, context }) => {
     const { data: member, error: memberError } = await context.supabase
       .from("business_members")
@@ -24,7 +24,7 @@ export const syncWhatsappSetupFn = createServerFn({ method: "POST" })
       throw Error("Only the shop owner or an admin can manage WhatsApp.");
 
     const { syncWhatsappSetup } = await import("@/lib/whatsapp.server");
-    return syncWhatsappSetup(data.businessId);
+    return syncWhatsappSetup(data.businessId, data.photo);
   });
 
 export const createWhatsappTemplateFn = createServerFn({ method: "POST" })
@@ -312,7 +312,18 @@ export const embeddedSignupFn = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error || !member || !["admin", "owner"].includes(member.member_role.toLowerCase()))
       throw Error("Only the shop owner or an admin can connect WhatsApp.");
-    const { signupConfig, completeSignup } = await import("@/lib/whatsapp-signup.server");
+    const { signupConfig, completeSignup, SignupError } =
+      await import("@/lib/whatsapp-signup.server");
     if (data.action === "config") return { config: signupConfig() };
-    return completeSignup(data);
+    try {
+      return await completeSignup(data);
+    } catch (error) {
+      return {
+        ok: false as const,
+        error:
+          error instanceof SignupError
+            ? error.message
+            : "Could not save WhatsApp setup. Ask the administrator to check the server settings.",
+      };
+    }
   });

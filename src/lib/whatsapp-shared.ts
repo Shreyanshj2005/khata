@@ -1,3 +1,4 @@
+export const PHOTO_TEMPLATE = "khata_bill_photo_reminder";
 export const WHATSAPP_TEMPLATE_NAME = "khata_payment_reminder";
 export const WHATSAPP_TEMPLATE_LANGUAGE = "en_US";
 export const WHATSAPP_TEMPLATE_BODY =

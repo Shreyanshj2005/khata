@@ -170,7 +170,16 @@ export async function sync(cfg, store, remote, send, allowed) {
       names(r.party).length !== 1 ||
       numbers(r.type + ":" + r.number).length !== 1
     ) {
-      issues.push(label + " check ledger, reference or duplicate");
+      issues.push(
+        label +
+          " " +
+          (r.reason ||
+            (!r.valid
+              ? "check voucher and bill reference"
+              : numbers(r.type + ":" + r.number).length !== 1
+                ? "duplicate voucher number"
+                : "check customer ledger and debtor mapping")),
+      );
       continue;
     }
     const key = "in:" + r.type + ":" + r.guid,
@@ -205,9 +214,17 @@ export async function sync(cfg, store, remote, send, allowed) {
       if (
         existing.length !== 1 ||
         existing[0].customer_id !== customer ||
-        ![cash, bank].includes(r.ledger)
+        !r.ledger ||
+        ![norm(cash), norm(bank)].includes(norm(r.ledger))
       ) {
-        issues.push(label + " needs linked bill and cash/bank ledger");
+        issues.push(
+          label +
+            (existing.length !== 1
+              ? " needs one Khata bill matching " + r.ref + ". Check sync start date."
+              : existing[0].customer_id !== customer
+                ? " bill belongs to another customer"
+                : " map ledger " + r.ledger + " in Cash or Bank settings"),
+        );
         continue;
       }
       if (
@@ -238,8 +255,8 @@ export async function sync(cfg, store, remote, send, allowed) {
       },
       true,
     );
-    if (saved && sale && created)
-      added.set(norm(r.number), [{ id: created, customer_id: customer }]);
+    if (sale && ((saved && created) || (cfg.preview && plans.includes(label))))
+      added.set(norm(r.number), [{ id: created || "preview:" + r.guid, customer_id: customer }]);
   }
   if (cfg.push) {
     for (const b of bills) {

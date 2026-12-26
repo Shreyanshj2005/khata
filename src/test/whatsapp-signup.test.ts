@@ -142,3 +142,44 @@ describe("Meta popup", () => {
     await expect(result).rejects.toThrow("cancelled");
   });
 });
+it("accepts one messaging account in a newer Meta callback", async () => {
+  const { callback, result } = start();
+  callback({ authResponse: { code: input.code } });
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      origin: "https://www.facebook.com",
+      data: {
+        type: "WA_EMBEDDED_SIGNUP",
+        event: "FINISH",
+        data: {
+          messaging_account_ids: [input.wabaId],
+          phone_number_id: input.phoneNumberId,
+          is_on_biz_app: true,
+        },
+      },
+    }),
+  );
+  await expect(result).resolves.toMatchObject({
+    phoneNumberId: input.phoneNumberId,
+    wabaId: input.wabaId,
+    coexistence: true,
+  });
+});
+it("checks phone-specific status for incomplete list results", async () => {
+  respond({ access_token: token });
+  respond({ data: [{ id: input.phoneNumberId }] });
+  respond({
+    id: input.phoneNumberId,
+    status: "CONNECTED",
+    platform_type: "CLOUD_API",
+    is_on_biz_app: true,
+  });
+  respond({ success: true });
+  await expect(completeSignup(input)).resolves.toMatchObject({ ok: true });
+  expect(fetchMock.mock.calls[2]?.[0]).toContain("/41234?fields=");
+});
+it("reports safe Meta permission code without forwarding provider text", async () => {
+  respond({ error: { code: 200, message: token } }, 403);
+  await expect(verifySignup(input)).rejects.toThrow(/Meta 200/);
+  expect(mock.insert).not.toHaveBeenCalled();
+});

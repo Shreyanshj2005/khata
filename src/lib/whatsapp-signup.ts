@@ -75,7 +75,9 @@ export function launchSignup(sdk: MetaSDK, configId: string, signal: AbortSignal
     let code: string | undefined,
       assets: Assets | undefined,
       closed = false;
+    let partial: number | undefined;
     const close = () => {
+      clearTimeout(partial);
       closed = true;
       clearTimeout(timer);
       window.removeEventListener("message", receive);
@@ -118,13 +120,26 @@ export function launchSignup(sdk: MetaSDK, configId: string, signal: AbortSignal
         return fail(
           "Meta could not verify the account. Check your business permissions and try again.",
         );
-      const coexistence = payload.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING";
+      const coexistence =
+        payload.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" ||
+        (payload.event === "FINISH" && payload.data?.is_on_biz_app === true);
       if (!coexistence && payload.event !== "FINISH") {
         if (String(payload.event).startsWith("FINISH"))
           fail("Choose an active WhatsApp Business number to finish connecting.");
         return;
       }
-      const { phone_number_id: phoneNumberId, waba_id: wabaId } = payload.data ?? {};
+      const { phone_number_id: phoneNumberId, waba_id, messaging_account_ids } = payload.data ?? {};
+      const wabaId =
+        waba_id ??
+        (Array.isArray(messaging_account_ids) && messaging_account_ids.length === 1
+          ? messaging_account_ids[0]
+          : undefined);
+      if (
+        waba_id &&
+        Array.isArray(messaging_account_ids) &&
+        !messaging_account_ids.includes(waba_id)
+      )
+        return fail("Conflicting WhatsApp accounts. Select just one account and reconnect.");
       if (![phoneNumberId, wabaId].every((id) => typeof id === "string" && /^\d{3,32}$/.test(id)))
         return fail(
           "Meta did not return a phone number. Select your business number and try again.",
@@ -141,6 +156,14 @@ export function launchSignup(sdk: MetaSDK, configId: string, signal: AbortSignal
           if (closed) return;
           code = response?.authResponse?.code;
           if (!code) return cancel();
+          clearTimeout(partial);
+          partial = window.setTimeout(
+            () =>
+              fail(
+                "Facebook signed in but no number was returned. Open Khata in Chrome, allow pop-ups and finish linking the number in WhatsApp Business.",
+              ),
+            45000,
+          );
           finish();
         },
         {

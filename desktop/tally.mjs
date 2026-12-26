@@ -18,7 +18,7 @@ export function parse(raw) {
 }
 export function collection(cfg, to) {
   const date = (s) => s.replaceAll("-", "");
-  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>KhataVouchers</ID></HEADER><BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>${escape(cfg.company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT><SVFROMDATE TYPE="Date">${date(cfg.from)}</SVFROMDATE><SVTODATE TYPE="Date">${date(to)}</SVTODATE></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="KhataVouchers" ISMODIFY="No"><TYPE>Voucher</TYPE><FETCH>GUID,Date,VoucherNumber,VoucherTypeName,PartyLedgerName,Narration,IsCancelled,IsOptional,AllLedgerEntries.*,AllLedgerEntries.BillAllocations.*</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>KhataVouchers</ID></HEADER><BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>${escape(cfg.company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT><SVFROMDATE TYPE="Date">${date(cfg.from)}</SVFROMDATE><SVTODATE TYPE="Date">${date(to)}</SVTODATE></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="KhataVouchers" ISMODIFY="No"><TYPE>Voucher</TYPE><FETCH>GUID,Date,VoucherNumber,VoucherTypeName,PartyLedgerName,Narration,IsCancelled,IsOptional,IsDeleted,AllLedgerEntries.*,AllLedgerEntries.BillAllocations.*</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
 }
 export async function post(cfg, body) {
   const res = await fetch("http://127.0.0.1:" + cfg.port + "/", {
@@ -46,10 +46,22 @@ export function unpack(doc) {
     .map((v) => {
       const type = v.VOUCHERTYPENAME || v["@_VCHTYPE"],
         sale = type === "Sales",
-        party = v.PARTYLEDGERNAME,
+        headerParty = v.PARTYLEDGERNAME,
         number = v.VOUCHERNUMBER;
       const date = String(v.DATE).replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3");
       const lines = array(v["ALLLEDGERENTRIES.LIST"] ?? v["LEDGERENTRIES.LIST"]);
+      // In single-entry receipts the header can identify the receiving cash/bank.
+      // Only follow a unique credit carrying the bill reference.
+      const credits = lines.filter(
+        (x) => Number(x.AMOUNT) > 0 && array(x["BILLALLOCATIONS.LIST"]).length,
+      );
+      const party =
+        !sale &&
+        lines.length === 2 &&
+        credits.length === 1 &&
+        (!headerParty || lines.some((x) => x.LEDGERNAME === headerParty && Number(x.AMOUNT) < 0))
+          ? credits[0].LEDGERNAME
+          : headerParty;
       const parties = lines.filter((l) => l.LEDGERNAME === party);
       const l = parties[0],
         alloc = array(l?.["BILLALLOCATIONS.LIST"]),
@@ -75,6 +87,8 @@ export function unpack(doc) {
           ? alloc[0].BILLTYPE === "New Ref" && ref === number
           : alloc[0].BILLTYPE === "Agst Ref" &&
             lines.length === 2 &&
+            contra.LEDGERNAME &&
+            !array(contra["BILLALLOCATIONS.LIST"]).length &&
             Number(contra.AMOUNT) === -amount)
       );
       return {
@@ -85,6 +99,14 @@ export function unpack(doc) {
         ref,
         amount,
         valid,
+        reason:
+          valid || sale
+            ? undefined
+            : !party || parties.length !== 1
+              ? "check the customer ledger"
+              : alloc.length !== 1 || !ref || alloc[0].BILLTYPE !== "Agst Ref"
+                ? "requires one Agst Ref against a bill; On Account, advances and split receipts need review"
+                : "check GUID, voucher number, date and equal party credit and cash/bank debit",
         guid: v.GUID,
         ledger: contra?.LEDGERNAME,
         marker,

@@ -22,7 +22,7 @@ import {
   setWhatsappAutomationFn,
   syncWhatsappSetupFn,
 } from "@/lib/whatsapp.functions";
-import { reminderKindLabel, whatsappStatusLabel } from "@/lib/whatsapp-shared";
+import { PHOTO_TEMPLATE, reminderKindLabel, whatsappStatusLabel } from "@/lib/whatsapp-shared";
 
 export const Route = createFileRoute("/_app/reminders")({
   head: () => ({
@@ -139,6 +139,7 @@ function RemindersPage() {
   const canManage = ["owner", "admin"].includes(business.role.toLowerCase());
   const connected = settings?.connection_state === "connected";
   const approved = settings?.template_status === "APPROVED";
+  const photo = settings?.template_name === PHOTO_TEMPLATE;
   const canEnable = connected && approved;
 
   return (
@@ -314,6 +315,30 @@ function RemindersPage() {
             />
           </div>
 
+          <div className="rounded-xl border p-4 space-y-2">
+            <Label htmlFor="bill-mode" className="flex items-center gap-3">
+              <Switch
+                id="bill-mode"
+                checked={photo}
+                disabled={
+                  !canManage ||
+                  !connected ||
+                  syncMutation.isPending ||
+                  templateMutation.isPending ||
+                  Boolean(settings?.reminders_enabled)
+                }
+                onCheckedChange={(value) =>
+                  syncMutation.mutate({ data: { businessId: business.businessId, photo: value } })
+                }
+              />
+              Send bill photo with reminder
+            </Label>
+            <p className="text-sm text-muted-foreground">
+              Pause automation before changing format. For photos, upload the correct image under
+              Bills → Bill photo for each bill, then create the photo template below. Missing photos
+              cancel that reminder. After uploading, send it manually.
+            </p>
+          </div>
           {settings?.last_setup_error ? (
             <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
               {settings.last_setup_error}
@@ -336,6 +361,7 @@ function RemindersPage() {
               disabled={
                 !canManage ||
                 !connected ||
+                syncMutation.isPending ||
                 templateMutation.isPending ||
                 settings?.template_status === "PENDING" ||
                 approved
@@ -349,7 +375,9 @@ function RemindersPage() {
                   ? "Template approved"
                   : templateMutation.isPending
                     ? "Submitting…"
-                    : "Create reminder template"}
+                    : photo
+                      ? "Create bill photo template"
+                      : "Create reminder template"}
             </Button>
           </div>
 

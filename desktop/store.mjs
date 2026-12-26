@@ -142,7 +142,10 @@ export function storeFor(db, cfg) {
             p_bill_id: bill,
             p_amount: r.amount,
             p_paid_at: r.date + "T12:00:00+05:30",
-            p_payment_method: r.ledger === cfg.cash ? "cash" : "bank_transfer",
+            p_payment_method:
+              r.ledger.trim().toLowerCase() === cfg.cash.trim().toLowerCase()
+                ? "cash"
+                : "bank_transfer",
           }),
         );
     },

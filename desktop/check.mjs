@@ -287,3 +287,48 @@ test("preview includes new debtor and their sale with no writes", async () => {
   assert.equal(result.plans.length, 1);
   assert.equal(db.state.journal.length, 0);
 });
+function singleEntry(header, refType = "Agst Ref") {
+  return unpack(
+    parse(
+      wrap(`<VOUCHER><VOUCHERTYPENAME>Receipt</VOUCHERTYPENAME><VOUCHERNUMBER>R7</VOUCHERNUMBER><DATE>20261223</DATE><GUID>receipt7</GUID><PARTYLEDGERNAME>${header}</PARTYLEDGERNAME>
+ <LEDGERENTRIES.LIST><LEDGERNAME>Cash</LEDGERNAME><AMOUNT>-35.00</AMOUNT></LEDGERENTRIES.LIST>
+ <LEDGERENTRIES.LIST><LEDGERNAME>Ram &amp; Co</LEDGERNAME><AMOUNT>35.00</AMOUNT><BILLALLOCATIONS.LIST><NAME>B1</NAME><BILLTYPE>${refType}</BILLTYPE><AMOUNT>35.00</AMOUNT></BILLALLOCATIONS.LIST></LEDGERENTRIES.LIST></VOUCHER>`),
+    ),
+  )[0];
+}
+test("single-entry receipt with cash header or missing header imports only once", async () => {
+  for (const header of ["Cash", ""]) {
+    const db = fake();
+    db.state.payments = [];
+    const r = singleEntry(header);
+    for (let i = 0; i < 2; i++)
+      await sync({ ...cfg, push: false, cash: "CASH" }, db, [r], assert.fail);
+    assert.equal(db.state.payments.length, 1);
+    assert.equal(db.state.payments[0].bill_id, b.id);
+    assert.equal(db.state.payments[0].amount, 35);
+  }
+});
+test("conflicting party, unmapped ledger or on-account receipt cannot pay a bill", async () => {
+  for (const r of [
+    singleEntry("Other"),
+    singleEntry("Cash", "On Account"),
+    { ...singleEntry("Cash"), ledger: "Other" },
+  ]) {
+    const db = fake();
+    db.state.payments = [];
+    const result = await sync({ ...cfg, push: false }, db, [r], assert.fail);
+    assert.ok(result.issues.length);
+    assert.equal(db.state.payments.length, 0);
+  }
+});
+test("preview includes receipt against the newly previewed sale", async () => {
+  const db = fake(true);
+  const result = await sync(
+    { ...cfg, push: false, preview: true },
+    db,
+    [singleEntry("Cash"), remote(null, true)],
+    assert.fail,
+  );
+  assert.equal(result.plans.length, 2);
+  assert.equal(db.state.payments.length, 0);
+});

@@ -29,6 +29,7 @@ type Signup = {
   wabaId: string;
   coexistence: boolean;
 };
+export class SignupError extends Error {}
 async function graph(version: string, path: string, options: RequestInit, message: string) {
   try {
     const res = await fetch("https://graph.facebook.com/" + version + "/" + path, {
@@ -36,15 +37,26 @@ async function graph(version: string, path: string, options: RequestInit, messag
       redirect: "error",
       signal: AbortSignal.timeout(15000),
     });
-    if (res.ok) return (await res.json()) as unknown;
-  } catch {
+    const json = await res.json();
+    if (res.ok) return json as unknown;
+    const code = json?.error?.code;
+    if (Number.isSafeInteger(code))
+      throw new SignupError(
+        message +
+          " (Meta " +
+          code +
+          ")" +
+          ([10, 200].includes(code) ? " Check business admin access and app permissions." : ""),
+      );
+  } catch (error) {
+    if (error instanceof SignupError) throw error;
     /* Never surface provider payloads or credentials. */
   }
-  throw Error(message);
+  throw new SignupError(message);
 }
 export async function verifySignup(input: Signup) {
   const cfg = signupConfig();
-  if (!cfg) throw Error("Ask your administrator to finish Meta setup.");
+  if (!cfg) throw new SignupError("Ask your administrator to finish Meta setup.");
   const fail = "Meta sign-in expired or failed. Please connect again.";
   const auth = z.object({ access_token: z.string().min(20) }).safeParse(
     await graph(
@@ -61,7 +73,7 @@ export async function verifySignup(input: Signup) {
       fail,
     ),
   );
-  if (!auth.success) throw Error(fail);
+  if (!auth.success) throw new SignupError(fail);
   const token = auth.data.access_token;
   const headers = { Authorization: "Bearer " + token };
   const invalid = "Meta could not confirm this number for the selected WhatsApp account.";
@@ -94,15 +106,39 @@ export async function verifySignup(input: Signup) {
       .safeParse(
         await graph(cfg.version, input.wabaId + "/phone_numbers?" + params, { headers }, invalid),
       );
-    if (!list.success) throw Error(invalid);
+    if (!list.success) throw new SignupError(invalid);
     const phone = list.data.data.find((p) => p.id === input.phoneNumberId);
     if (phone) {
+      let verified = phone;
       if (
-        phone.platform_type !== "CLOUD_API" ||
+        !phone.platform_type ||
         phone.status !== "CONNECTED" ||
-        (input.coexistence && !phone.is_on_biz_app)
+        (input.coexistence && phone.is_on_biz_app === undefined)
+      ) {
+        // Some WhatsApp account lists omit the phone-level fields.
+        const info = await graph(
+          cfg.version,
+          input.phoneNumberId + "?fields=id,status,platform_type,is_on_biz_app",
+          { headers },
+          invalid,
+        );
+        const detail = z
+          .object({
+            id: z.literal(input.phoneNumberId),
+            status: z.string(),
+            platform_type: z.string(),
+            is_on_biz_app: z.boolean().optional(),
+          })
+          .safeParse(info);
+        if (!detail.success) throw new SignupError(invalid);
+        verified = detail.data;
+      }
+      if (
+        verified.platform_type !== "CLOUD_API" ||
+        verified.status !== "CONNECTED" ||
+        (input.coexistence && !verified.is_on_biz_app)
       )
-        throw Error(
+        throw new SignupError(
           "Finish number verification in Meta and WhatsApp Business, then reconnect. Keep your mobile account active.",
         );
       const failed =
@@ -114,13 +150,13 @@ export async function verifySignup(input: Signup) {
         failed,
       );
       if (!z.object({ success: z.literal(true) }).safeParse(subscription).success)
-        throw Error(failed);
+        throw new SignupError(failed);
       return encryptWhatsappToken(token);
     }
     after = list.data.paging?.cursors?.after || "";
     if (!list.data.paging?.next || !after) break;
   }
-  throw Error(invalid);
+  throw new SignupError(invalid);
 }
 export async function completeSignup(input: Signup) {
   const accounts = () => supabaseAdmin.from("whatsapp_accounts");
@@ -128,7 +164,7 @@ export async function completeSignup(input: Signup) {
     .select("business_id,phone_number_id,whatsapp_business_account_id")
     .or("business_id.eq." + input.businessId + ",phone_number_id.eq." + input.phoneNumberId);
   if (existing.error)
-    throw Error(
+    throw new SignupError(
       "Cannot check WhatsApp connections. Ask your administrator to check database setup.",
     );
   if (
@@ -139,7 +175,9 @@ export async function completeSignup(input: Signup) {
         row.whatsapp_business_account_id !== input.wabaId,
     )
   )
-    throw Error("This shop or number already has another connection. Check it before switching.");
+    throw new SignupError(
+      "This shop or number already has another connection. Check it before switching.",
+    );
   const encrypted = await verifySignup(input);
   const stamp = new Date().toISOString();
   const settings = await supabaseAdmin
@@ -148,7 +186,7 @@ export async function completeSignup(input: Signup) {
       { business_id: input.businessId, reminders_enabled: false, updated_at: stamp },
       { onConflict: "business_id" },
     );
-  if (settings.error) throw Error("Could not pause reminders. Check shop settings.");
+  if (settings.error) throw new SignupError("Could not pause reminders. Check shop settings.");
   const row = {
     business_id: input.businessId,
     phone_number_id: input.phoneNumberId,
@@ -165,7 +203,8 @@ export async function completeSignup(input: Signup) {
         .select("business_id")
         .single()
     : await accounts().insert(row);
-  if (saved.error) throw Error("Could not save this connection. Refresh the page and try again.");
+  if (saved.error)
+    throw new SignupError("Could not save this connection. Refresh the page and try again.");
   const status = await syncWhatsappSetup(input.businessId);
   if (!status.ok)
     return {
