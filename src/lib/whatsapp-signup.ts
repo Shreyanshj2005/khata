@@ -12,7 +12,17 @@ type MetaSDK = {
     options: Record<string, unknown>,
   ) => void;
 };
-type Assets = { phoneNumberId: string; wabaId: string; coexistence: boolean };
+// Khata accepts Indian local numbers or explicit international numbers.
+// Compare the canonical number with the sender reported by Meta, never a suffix.
+export function signupNumber(input: string): string | null {
+  const value = input.trim().replace(/[ ()-]/g, "");
+  if (/^[1-9]\d{9}$/.test(value)) return "91" + value;
+  if (/^(?:\+?91|0)[1-9]\d{9}$/.test(value)) return "91" + value.slice(-10);
+  if (value.startsWith("+91")) return null;
+  return /^\+[1-9]\d{7,14}$/.test(value) ? value.slice(1) : null;
+}
+
+type Assets = { phoneNumberId?: string; wabaId: string; coexistence: boolean };
 let sdkPromise: Promise<MetaSDK> | undefined;
 export function loadMeta(config: Config) {
   if (!sdkPromise) {
@@ -70,7 +80,12 @@ export function loadMeta(config: Config) {
   }
   return sdkPromise;
 }
-export function launchSignup(sdk: MetaSDK, configId: string, signal: AbortSignal) {
+export function launchSignup(
+  sdk: MetaSDK,
+  configId: string,
+  signal: AbortSignal,
+  onProgress?: (step: "finish" | "number") => void,
+) {
   return new Promise<Assets & { code: string }>((resolve, reject) => {
     let code: string | undefined,
       assets: Assets | undefined,
@@ -96,6 +111,18 @@ export function launchSignup(sdk: MetaSDK, configId: string, signal: AbortSignal
       if (assets && code && !closed) {
         close();
         resolve({ ...assets, code });
+      } else if (!closed) {
+        clearTimeout(partial);
+        onProgress?.(assets ? "finish" : "number");
+        partial = window.setTimeout(
+          () =>
+            fail(
+              assets
+                ? "Click Finish in the Facebook window to complete the connection. If you closed it, connect again."
+                : "Facebook signed in but no number was returned. Allow pop-ups and finish linking your number in WhatsApp Business.",
+            ),
+          90000,
+        );
       }
     }
     function receive(event: MessageEvent) {
@@ -140,11 +167,14 @@ export function launchSignup(sdk: MetaSDK, configId: string, signal: AbortSignal
         !messaging_account_ids.includes(waba_id)
       )
         return fail("Conflicting WhatsApp accounts. Select just one account and reconnect.");
-      if (![phoneNumberId, wabaId].every((id) => typeof id === "string" && /^\d{3,32}$/.test(id)))
-        return fail(
-          "Meta did not return a phone number. Select your business number and try again.",
-        );
-      assets = { phoneNumberId, wabaId, coexistence };
+      const validId = (id: unknown): id is string =>
+        typeof id === "string" && /^\d{3,32}$/.test(id);
+      if (!validId(wabaId))
+        return fail("Select one WhatsApp Business account in Facebook and try again.");
+      // Coexistence can return only the account ID. Resolve the exact number on the server.
+      if (!validId(phoneNumberId) && !(coexistence && phoneNumberId == null))
+        return fail("Select your WhatsApp Business number in Facebook and try again.");
+      assets = { ...(phoneNumberId ? { phoneNumberId } : {}), wabaId, coexistence };
       finish();
     }
     if (signal.aborted) return cancel();
@@ -155,15 +185,12 @@ export function launchSignup(sdk: MetaSDK, configId: string, signal: AbortSignal
         (response) => {
           if (closed) return;
           code = response?.authResponse?.code;
-          if (!code) return cancel();
-          clearTimeout(partial);
-          partial = window.setTimeout(
-            () =>
-              fail(
-                "Facebook signed in but no number was returned. Open Khata in Chrome, allow pop-ups and finish linking the number in WhatsApp Business.",
-              ),
-            45000,
-          );
+          if (!code)
+            return assets
+              ? fail(
+                  "Choose Finish in Facebook instead of closing the window. Please connect again.",
+                )
+              : cancel();
           finish();
         },
         {

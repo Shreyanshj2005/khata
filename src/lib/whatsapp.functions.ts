@@ -41,7 +41,10 @@ export const createWhatsappTemplateFn = createServerFn({ method: "POST" })
       throw Error("Only the shop owner or an admin can manage WhatsApp.");
 
     try {
-      const { createWhatsappReminderTemplate } = await import("@/lib/whatsapp.server");
+      const { createWhatsappReminderTemplate, syncWhatsappSetup } =
+        await import("@/lib/whatsapp.server");
+      const current = await syncWhatsappSetup(data.businessId);
+      if (!current.ok || current.templateStatus !== "NOT_CREATED") return current;
       return await createWhatsappReminderTemplate(data.businessId);
     } catch (error) {
       return {
@@ -296,7 +299,12 @@ export const embeddedSignupFn = createServerFn({ method: "POST" })
         businessInput.extend({
           action: z.literal("connect"),
           code: z.string().trim().min(1).max(8192),
-          phoneNumberId: metaId,
+          phoneNumberId: metaId.optional(),
+          expectedNumber: z
+            .string()
+            .regex(/^[1-9]\d{7,14}$/)
+            .optional(),
+          reminderFormat: z.enum(["text", "photo"]).optional(),
           wabaId: metaId,
           coexistence: z.boolean(),
         }),

@@ -109,7 +109,9 @@ function RemindersPage() {
     onSuccess: async (result) => {
       if (result.ok) {
         toast.success(
-          "Reminder template submitted to Meta for review. Approval can take up to 48 hours.",
+          result.templateStatus === "PENDING"
+            ? "Meta is reviewing the reminder template."
+            : "Reminder template status · " + result.templateStatus,
         );
       } else {
         toast.error(result.error);
@@ -138,9 +140,29 @@ function RemindersPage() {
 
   const canManage = ["owner", "admin"].includes(business.role.toLowerCase());
   const connected = settings?.connection_state === "connected";
-  const approved = settings?.template_status === "APPROVED";
+  const templateStatus = settings?.template_status ?? "NOT_CREATED";
+  const approved = connected && templateStatus === "APPROVED";
+  const pending = connected && templateStatus === "PENDING";
+  const templateMissing = connected && templateStatus === "NOT_CREATED";
+  const templateHelp = !connected
+    ? "Khata checks your template after you connect."
+    : approved
+      ? "Meta approved this reminder."
+      : pending
+        ? "Waiting for Meta review. No need to submit again."
+        : templateMissing
+          ? "Submit this format to Meta for approval."
+          : "Meta marked this template " +
+            templateStatus.toLowerCase().replaceAll("_", " ") +
+            ". Review it in WhatsApp Manager, then check setup again.";
   const photo = settings?.template_name === PHOTO_TEMPLATE;
   const canEnable = connected && approved;
+  const changing =
+    syncMutation.isPending ||
+    templateMutation.isPending ||
+    automationMutation.isPending ||
+    disconnectMutation.isPending ||
+    connectMutation.isPending;
 
   return (
     <div className="space-y-5">
@@ -155,8 +177,12 @@ function RemindersPage() {
           {settings?.reminders_enabled && canEnable
             ? "Enabled"
             : canEnable
-              ? "Off"
-              : "Setup required"}
+              ? "Ready · Off"
+              : pending
+                ? "In review"
+                : connected
+                  ? "Connected · Off"
+                  : "Setup required"}
         </Badge>
       </div>
 
@@ -167,8 +193,15 @@ function RemindersPage() {
             WhatsApp Business setup
           </CardTitle>
           <CardDescription>
-            Sending stays off until a WhatsApp Business account is connected and Meta approves the
-            template.
+            {connected
+              ? approved
+                ? settings?.reminders_enabled
+                  ? "Track each reminder in Delivery history."
+                  : "Check one reminder with a consenting test customer before turning on automatic reminders."
+                : pending
+                  ? "You can leave this page during review."
+                  : "Complete the template step below."
+              : "Use your shop’s existing WhatsApp Business account. Only the owner or an admin can connect it."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -180,24 +213,24 @@ function RemindersPage() {
                     Connected{" "}
                     {settings?.connected_phone_number ? "+" + settings.connected_phone_number : ""}
                   </p>
-                  {connected ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={disconnectMutation.isPending}
-                      onClick={() =>
-                        window.confirm("Disconnect WhatsApp and stop automatic reminders?") &&
-                        disconnectMutation.mutate({ data: { businessId: business.businessId } })
-                      }
-                    >
-                      Disconnect
-                    </Button>
-                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={changing}
+                    onClick={() =>
+                      window.confirm("Disconnect WhatsApp and stop automatic reminders?") &&
+                      disconnectMutation.mutate({ data: { businessId: business.businessId } })
+                    }
+                  >
+                    Disconnect
+                  </Button>
                 </div>
               ) : (
                 <WhatsappConnect
                   key={business.businessId}
                   businessId={business.businessId}
+                  initialNumber={settings?.connected_phone_number ?? ""}
+                  initialPhoto={photo}
                   refresh={refresh}
                 />
               )}
@@ -267,7 +300,7 @@ function RemindersPage() {
                     />
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button type="submit" disabled={connectMutation.isPending}>
+                    <Button type="submit" disabled={changing}>
                       {connectMutation.isPending
                         ? "Connecting…"
                         : connected
@@ -282,123 +315,125 @@ function RemindersPage() {
             <p className="text-sm">Only the shop owner or an admin can manage WhatsApp.</p>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <SetupStep
-              number="1"
-              title="Connect WhatsApp"
-              detail={
-                connected
-                  ? "WhatsApp Business is connected."
-                  : "Sign in with Meta and confirm your business number."
-              }
-              complete={connected}
-            />
-            <SetupStep
-              number="2"
-              title="Template approval"
-              detail={
-                approved
-                  ? "Meta approved the reminder template."
-                  : `Current status: ${settings?.template_status ?? "NOT_CREATED"}. Review can take up to 48 hours.`
-              }
-              complete={approved}
-            />
-            <SetupStep
-              number="3"
-              title="Start reminders"
-              detail={
-                settings?.reminders_enabled
-                  ? "Automatic reminders are on."
-                  : "Turn on automation after approval."
-              }
-              complete={Boolean(settings?.reminders_enabled && canEnable)}
-            />
-          </div>
-
-          <div className="rounded-xl border p-4 space-y-2">
-            <Label htmlFor="bill-mode" className="flex items-center gap-3">
-              <Switch
-                id="bill-mode"
-                checked={photo}
-                disabled={
-                  !canManage ||
-                  !connected ||
-                  syncMutation.isPending ||
-                  templateMutation.isPending ||
-                  Boolean(settings?.reminders_enabled)
-                }
-                onCheckedChange={(value) =>
-                  syncMutation.mutate({ data: { businessId: business.businessId, photo: value } })
-                }
-              />
-              Send bill photo with reminder
-            </Label>
-            <p className="text-sm text-muted-foreground">
-              Pause automation before changing format. For photos, upload the correct image under
-              Bills → Bill photo for each bill, then create the photo template below. Missing photos
-              cancel that reminder. After uploading, send it manually.
-            </p>
-          </div>
           {settings?.last_setup_error ? (
-            <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+            <p
+              role="alert"
+              className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+            >
               {settings.last_setup_error}
             </p>
           ) : null}
-
-          <div className="flex flex-wrap gap-2">
+          {!connected && canManage && settings?.connection_state === "setup_required" && (
             <Button
               variant="outline"
-              disabled={!canManage || syncMutation.isPending}
+              disabled={changing}
               onClick={() => syncMutation.mutate({ data: { businessId: business.businessId } })}
             >
-              <RefreshCw
-                className={syncMutation.isPending ? "mr-2 h-4 w-4 animate-spin" : "mr-2 h-4 w-4"}
-              />
               {syncMutation.isPending ? "Checking…" : "Check WhatsApp setup"}
             </Button>
-            <Button
-              variant="outline"
-              disabled={
-                !canManage ||
-                !connected ||
-                syncMutation.isPending ||
-                templateMutation.isPending ||
-                settings?.template_status === "PENDING" ||
-                approved
-              }
-              onClick={() => templateMutation.mutate({ data: { businessId: business.businessId } })}
-            >
-              <Send className="mr-2 h-4 w-4" />
-              {settings?.template_status === "PENDING"
-                ? "Waiting for Meta review"
-                : approved
-                  ? "Template approved"
-                  : templateMutation.isPending
-                    ? "Submitting…"
-                    : photo
-                      ? "Create bill photo template"
-                      : "Create reminder template"}
-            </Button>
-          </div>
+          )}
+          {connected && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <SetupStep
+                  number="1"
+                  title="Connect WhatsApp"
+                  detail="Your shop’s number is connected."
+                  complete={connected}
+                />
+                <SetupStep
+                  number="2"
+                  title="Template approval"
+                  detail={templateHelp}
+                  complete={approved}
+                />
+                <SetupStep
+                  number="3"
+                  title="Start reminders"
+                  detail={
+                    settings?.reminders_enabled && approved
+                      ? "Automatic reminders are on."
+                      : approved
+                        ? "Check a test delivery, then switch reminders on."
+                        : "Turn on reminders after approval."
+                  }
+                  complete={Boolean(settings?.reminders_enabled && canEnable)}
+                />
+              </div>
 
-          <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">Automatic payment reminders</p>
-              <p className="text-xs text-muted-foreground">
-                {canEnable
-                  ? "Requires a running scheduler. Confirm all intended recipients have opted in. Blank WhatsApp numbers use the mobile number."
-                  : "Available after connection and template approval."}
-              </p>
-            </div>
-            <Switch
-              aria-label="Automatic payment reminders"
-              checked={Boolean(settings?.reminders_enabled && canEnable)}
-              disabled={!canManage || !canEnable || automationMutation.isPending}
-              onCheckedChange={(enabled) =>
-                automationMutation.mutate({ data: { businessId: business.businessId, enabled } })
-              }
-            />
-          </div>
+              <div className="rounded-xl border p-4 space-y-2">
+                <Label htmlFor="bill-mode" className="flex items-center gap-3">
+                  <Switch
+                    id="bill-mode"
+                    checked={photo}
+                    disabled={!canManage || changing || Boolean(settings?.reminders_enabled)}
+                    onCheckedChange={(value) =>
+                      syncMutation.mutate({
+                        data: { businessId: business.businessId, photo: value },
+                      })
+                    }
+                  />
+                  Send bill photo with reminder
+                </Label>
+                <p className="text-sm text-muted-foreground">
+                  {photo
+                    ? "Upload the matching photo under Bills → Bill photo. If a reminder was skipped, upload the photo and send manually."
+                    : "Text reminders include the customer name, bill number, balance and due date."}
+                  {settings?.reminders_enabled ? " Pause reminders before changing format." : ""}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  disabled={!canManage || changing}
+                  onClick={() => syncMutation.mutate({ data: { businessId: business.businessId } })}
+                >
+                  <RefreshCw
+                    className={
+                      syncMutation.isPending ? "mr-2 h-4 w-4 animate-spin" : "mr-2 h-4 w-4"
+                    }
+                  />
+                  {syncMutation.isPending ? "Checking…" : "Check WhatsApp setup"}
+                </Button>
+                {templateMissing && canManage && (
+                  <Button
+                    disabled={changing}
+                    onClick={() =>
+                      templateMutation.mutate({ data: { businessId: business.businessId } })
+                    }
+                  >
+                    <Send className="mr-2 h-4 w-4" />
+                    {templateMutation.isPending
+                      ? "Submitting…"
+                      : photo
+                        ? "Create bill photo template"
+                        : "Create reminder template"}
+                  </Button>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground">Automatic payment reminders</p>
+                  <p className="text-xs text-muted-foreground">
+                    {canEnable
+                      ? "Confirm customers agreed to reminders and the schedule is running. If WhatsApp is blank, Khata uses the mobile number."
+                      : "Available after connection and template approval."}
+                  </p>
+                </div>
+                <Switch
+                  aria-label="Automatic payment reminders"
+                  checked={Boolean(settings?.reminders_enabled)}
+                  disabled={!canManage || (!canEnable && !settings?.reminders_enabled) || changing}
+                  onCheckedChange={(enabled) =>
+                    automationMutation.mutate({
+                      data: { businessId: business.businessId, enabled },
+                    })
+                  }
+                />
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
 

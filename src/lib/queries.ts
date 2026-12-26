@@ -157,6 +157,15 @@ export const customerDetailQueryOptions = (businessId: string, customerId: strin
 export const whatsappOverviewQueryOptions = (businessId: string) =>
   queryOptions({
     queryKey: ["whatsapp", businessId],
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return data?.settings?.template_status === "PENDING" ||
+        data?.messages.some((message) =>
+          ["pending", "sending", "accepted", "sent"].includes(message.status),
+        )
+        ? 30000
+        : false;
+    },
     queryFn: async () => {
       const [settings, messages] = await Promise.all([
         supabase.from("whatsapp_settings").select("*").eq("business_id", businessId).maybeSingle(),

@@ -51,7 +51,15 @@ it("opens Meta on one click and passes the signup code and chosen assets to the 
   vi.useFakeTimers();
   try {
     fireEvent.click(connect);
+    expect(login).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("10-digit");
+    fireEvent.change(screen.getByRole("textbox", { name: "WhatsApp Business number" }), {
+      target: { value: "98765 43210" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: /bill’s photo/ }));
+    fireEvent.click(connect);
     expect(login).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("textbox")).toBeDisabled();
     act(() => vi.advanceTimersByTime(4100));
     fireEvent.click(screen.getByRole("button", { name: "Open Facebook again" }));
     expect(login).toHaveBeenCalledTimes(2);
@@ -88,6 +96,8 @@ it("opens Meta on one click and passes the signup code and chosen assets to the 
       action: "connect",
       businessId: "shop",
       code: "tmp",
+      expectedNumber: "919876543210",
+      reminderFormat: "photo",
       coexistence: true,
       phoneNumberId: "123",
       wabaId: "789",
