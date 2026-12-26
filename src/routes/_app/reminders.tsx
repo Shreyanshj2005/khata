@@ -156,7 +156,15 @@ function RemindersPage() {
             templateStatus.toLowerCase().replaceAll("_", " ") +
             ". Review it in WhatsApp Manager, then check setup again.";
   const photo = settings?.template_name === PHOTO_TEMPLATE;
-  const canEnable = connected && approved;
+  const canEnable = approved;
+  const enabled = Boolean(settings?.reminders_enabled);
+  const switchHelp = !canManage
+    ? "Only the shop owner or an admin can change automatic reminders."
+    : !connected
+      ? "Connect your shop’s WhatsApp Business number below to enable reminders."
+      : !approved
+        ? templateHelp
+        : "Confirm customers agreed to reminders and the schedule is running. If WhatsApp is blank, Khata uses the mobile number.";
   const changing =
     syncMutation.isPending ||
     templateMutation.isPending ||
@@ -174,16 +182,41 @@ function RemindersPage() {
           </p>
         </div>
         <Badge variant={canEnable ? "default" : "secondary"}>
-          {settings?.reminders_enabled && canEnable
-            ? "Enabled"
-            : canEnable
-              ? "Ready · Off"
-              : pending
-                ? "In review"
-                : connected
-                  ? "Connected · Off"
-                  : "Setup required"}
+          {enabled && !canEnable
+            ? "Paused"
+            : enabled
+              ? "Enabled"
+              : canEnable
+                ? "Ready · Off"
+                : pending
+                  ? "In review"
+                  : connected
+                    ? "Connected · Off"
+                    : "Setup required"}
         </Badge>
+      </div>
+
+      <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
+        <div className="min-w-0 space-y-1">
+          <Label htmlFor="automatic-reminders" className="text-sm font-medium">
+            Automatic payment reminders
+          </Label>
+          <p id="automatic-reminders-help" className="text-sm text-muted-foreground">
+            {enabled && !canEnable ? "Sending is paused. " : ""}
+            {switchHelp}
+          </p>
+        </div>
+        <Switch
+          id="automatic-reminders"
+          aria-describedby="automatic-reminders-help"
+          checked={enabled}
+          disabled={!canManage || (!canEnable && !enabled) || changing}
+          onCheckedChange={(value) =>
+            automationMutation.mutate({
+              data: { businessId: business.businessId, enabled: value },
+            })
+          }
+        />
       </div>
 
       <Card>
@@ -410,27 +443,6 @@ function RemindersPage() {
                         : "Create reminder template"}
                   </Button>
                 )}
-              </div>
-
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">Automatic payment reminders</p>
-                  <p className="text-xs text-muted-foreground">
-                    {canEnable
-                      ? "Confirm customers agreed to reminders and the schedule is running. If WhatsApp is blank, Khata uses the mobile number."
-                      : "Available after connection and template approval."}
-                  </p>
-                </div>
-                <Switch
-                  aria-label="Automatic payment reminders"
-                  checked={Boolean(settings?.reminders_enabled)}
-                  disabled={!canManage || (!canEnable && !settings?.reminders_enabled) || changing}
-                  onCheckedChange={(enabled) =>
-                    automationMutation.mutate({
-                      data: { businessId: business.businessId, enabled },
-                    })
-                  }
-                />
               </div>
             </>
           )}
