@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
 import { collection, unpack, post } from "./tally.mjs";
+import { paymentReport } from "./report.mjs";
 import { storeFor } from "./store.mjs";
 import { debtors, debtorCollection, importLedgers } from "./ledgers.mjs";
 import { sync } from "./sync.mjs";
@@ -113,16 +114,22 @@ do {
     if (error || !data.session) throw Error("Login expired. Run setup again.");
     await store.bind();
     bound = true;
-    const remote = unpack(await post(cfg, collection(cfg, today())));
+    const to = today();
+    const remote = unpack(await post(cfg, collection(cfg, to)), { from: cfg.from, to });
     const ledgers =
       cfg.pull && cfg.importCustomers !== false
         ? await importLedgers(cfg, store, debtors(await post(cfg, debtorCollection(cfg))))
         : null;
     const result = await sync(cfg, store, remote, (xml) => post(cfg, xml), ledgers?.allowed);
     if (ledgers) for (const k of ["issues", "plans", "done"]) result[k].unshift(...ledgers[k]);
-    const summary = `${ledgers ? ledgers.allowed.size + " linked customers · " : ""}${result.done.length} completed, ${result.plans.length} pending, ${result.issues.length} to review`;
+    const payments = paymentReport(result.receipts, cfg.preview);
+    const summary = `${ledgers ? ledgers.allowed.size + " linked customers · " : ""}${result.done.length} completed, ${result.plans.length} pending, ${result.issues.length} to review · ${payments.summary}`;
     log(summary);
-    for (const s of [...result.issues, ...result.plans, ...result.done].slice(0, 100)) log(s);
+    for (const line of payments.lines.slice(0, 100)) log(line);
+    for (const s of [...result.issues, ...result.plans, ...result.done]
+      .filter((x) => !x.startsWith("Import Receipt "))
+      .slice(0, 100))
+      log(s);
     await store.heartbeat(
       result.issues.length ? "review" : "online",
       summary + " " + result.issues.slice(0, 2).join(" | "),

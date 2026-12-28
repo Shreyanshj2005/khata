@@ -41,12 +41,18 @@ npm run tally-install
 
 The Windows task KhataTallySync starts now and at subsequent logons. One connector per shop and one scheduled task per PC are supported. It polls again 60 seconds after each pass and processes up to 25 successful new voucher entries per pass, plus customer batches of up to 100 each. The first live connection binds the shop to its configured company. A preview does not register the PC. If the database is inaccessible, the last heartbeat ages out after three minutes.
 
+## Look up a missing receipt
+
+Use [Khata Connect for Windows](desktop/windows/BUILD.md) or the scheduled worker, one per shop. In v1.1 use **Preview sync** or **Check payments while paused**. Search **Payment check** by receipt number, reference or date. Include other voucher types to locate a Payment, Journal or custom voucher without posting it as customer money. The worker log shows receipts separately from sales.
+
+The selected period needs to include the receipt and any missing original sale. Confirm the shop, active company, mapped debtor, bill allocation and exact cash or bank ledger. A completed check can have zero new records even when there are receipts already in Khata. A preview does not post payments. Check the individual receipt after syncing. On Account, advances, ambiguous references and split receipts remain for review. Never enter the same receipt again to clear a warning.
+
 ## What transfers
 
 | Direction | Supported entries |
 | --- | --- |
 | Khata → Tally | New INR sales as accounting vouchers plus linked receipts. Cash goes to the configured cash ledger. UPI and bank transfers go to the bank ledger. |
-| Tally → Khata | Standard Sales vouchers with a GUID, unique voucher number, one party debit and one New Ref equal to the bill number. Standard Receipt vouchers with one Agst Ref, one party credit and one mapped cash or bank debit. |
+| Tally → Khata | Standard Sales vouchers with a GUID, unique voucher number, one party debit and one New Ref. Import-only mode can match a separate New Ref when the linked debtor and the sales voucher in the same period identify one verified bill. Two-way mode requires the bill number as reference. Standard Receipt vouchers with one Agst Ref, one party credit and one mapped cash or bank debit. |
 | Review separately | Unknown ledgers, opening balances, Other payments, custom voucher types, credit notes, optional or cancelled vouchers, split allocations, foreign currencies, edits and deletions. |
 
 The connector records the gross party amount. It does not create item lines, GST splits, inventories or new ledgers. Imported bills take the ledger credit period when supported, otherwise the configured creditDays. Bank receipts imported into Khata are classified as bank transfers. Do not enable outbound accounting-only sync for sales requiring tax or inventory detail. Do not enter the same receipt independently on both systems. Some same-day equal-amount receipts need review.

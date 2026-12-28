@@ -43,6 +43,18 @@ export async function sync(cfg, store, remote, send, allowed) {
   const remoteIds = group(remote, (r) => r.marker || r.remote);
   const numbers = group(remote, (r) => r.type + ":" + r.number);
   const linked = new Map();
+  const receipts = [];
+  const byGuid = group(remote, (r) => r.guid);
+  const saleRefs = group(
+    remote.filter((r) => r.type === "Sales" && r.active),
+    (r) => r.ref,
+  );
+  const saleReasons = new Map();
+  const sales = new Map();
+  // Separate New Ref values are allowed only for a verified imported sale in
+  // the current Tally response. Never treat them as arbitrary Khata bill IDs.
+  const verifiedSales = new Map();
+  const relatedSales = (key, party) => saleRefs(key).filter((s) => norm(s.party) === norm(party));
   const currentKeys = new Set(remote.map((r) => "in:" + r.type + ":" + r.guid));
   for (const key of seen.keys())
     if (key.startsWith("in:") && !currentKeys.has(key)) issues.push("Missing Tally voucher " + key);
@@ -159,72 +171,164 @@ export async function sync(cfg, store, remote, send, allowed) {
     );
   }
   for (const r of input) {
-    if (!r.active && seen.has("in:" + r.type + ":" + r.guid))
-      issues.push("Cancelled in Tally " + r.number);
-    if (r.marker || !r.active || r.date < cfg.from) continue;
-    if (r.remote && (billMap.has(r.remote) || paymentIds.has(r.remote))) continue;
-    const label = "Import " + r.type + " " + r.number;
-    if (
-      !r.valid ||
-      (allowed && allowed.get(norm(r.party))?.id !== names(r.party)[0]?.id) ||
-      names(r.party).length !== 1 ||
-      numbers(r.type + ":" + r.number).length !== 1
-    ) {
-      issues.push(
-        label +
-          " " +
-          (r.reason ||
-            (!r.valid
-              ? "check voucher and bill reference"
-              : numbers(r.type + ":" + r.number).length !== 1
-                ? "duplicate voucher number"
-                : "check customer ledger and debtor mapping")),
+    const sale = r.type === "Sales";
+    const label = "Import " + r.type + " " + (r.number || "(unnumbered)");
+    const record = (status, reason) => {
+      if (!sale)
+        receipts.push({
+          number: r.number || "(unnumbered)",
+          date: r.date,
+          ref: r.ref || "",
+          status,
+          reason,
+        });
+      else {
+        if (status === "review" || status === "pending") saleReasons.set(r, reason);
+        sales.set(JSON.stringify([r.number, r.date]), status.toUpperCase() + " — " + reason);
+      }
+    };
+    const review = (reason) => {
+      issues.push(label + " " + reason);
+      record("review", reason);
+    };
+    if (!r.active && seen.has("in:" + r.type + ":" + r.guid)) {
+      review("cancelled, optional or deleted in Tally after import");
+      continue;
+    }
+    if (!r.active || (r.dateOK !== false && r.date < cfg.from)) {
+      record(
+        "skipped",
+        !r.active ? "cancelled, optional or deleted" : "before the sync start date",
       );
+      continue;
+    }
+    if (r.marker || (r.remote && (billMap.has(r.remote) || paymentIds.has(r.remote)))) {
+      record("skipped", "has a Khata export marker");
+      continue;
+    }
+    if (!r.valid) {
+      review(r.reason || "check voucher and bill reference");
+      continue;
+    }
+    if (numbers(r.type + ":" + r.number).length !== 1 || byGuid(r.guid).length !== 1) {
+      review("duplicate voucher number or GUID");
+      continue;
+    }
+    if (allowed && !allowed.has(norm(r.party))) {
+      review("no unique linked Sundry Debtor. Check the customer ledger and mapping");
+      continue;
+    }
+    if (
+      names(r.party).length !== 1 ||
+      (allowed && allowed.get(norm(r.party))?.id !== names(r.party)[0].id)
+    ) {
+      review("check customer ledger. Expected one matching Khata profile");
       continue;
     }
     const key = "in:" + r.type + ":" + r.guid,
       request = requestId(cfg.business, key),
       customer = names(r.party)[0].id;
     const signature = hash(JSON.stringify([r.number, r.date, r.amount, customer, r.ref, r.ledger]));
-    const existing = added.get(norm(r.ref)) || byNumber(r.ref);
-    const sale = r.type === "Sales";
+    const getBills = (number) => added.get(norm(number)) || byNumber(number);
+    let existing = getBills(sale ? r.number : r.ref);
+    const alternate = sale && r.ref !== r.number;
+    if (alternate) {
+      if (cfg.push || !allowed) {
+        review("a different New Ref needs import-only mode and verified debtor mapping");
+        continue;
+      }
+      if (
+        relatedSales(r.ref, r.party).length !== 1 ||
+        (norm(r.ref) !== norm(r.number) &&
+          (getBills(r.ref).length ||
+            numbers("Sales:" + r.ref).length ||
+            relatedSales(r.number, r.party).length))
+      ) {
+        review("New Ref conflicts with another bill or voucher");
+        continue;
+      }
+    }
     const found = sale
       ? existing.find((b) => b.request_key === request)
       : payments.find((p) => p.request_key === request);
     if (found) {
       if (!seen.has(key) || seen.get(key).signature !== signature) {
-        issues.push(label + " changed");
+        review("changed since import");
         continue;
       }
       if (seen.get(key).state !== "done" && !cfg.preview)
         await store.finish(key, "done", "Reconciled");
-      if (sale) linked.set(found.id, true);
+      if (sale) {
+        if (found.customer_id !== customer || existing.length !== 1) {
+          review("stored bill customer or number differs from the linked sale");
+          continue;
+        }
+        linked.set(found.id, true);
+        verifiedSales.set(r, found);
+        record("matched", "already in Khata");
+      } else record("matched", "already in Khata");
       continue;
     }
     if (seen.get(key)?.state === "done") {
-      issues.push(label + " missing in Khata");
+      review("missing in Khata after a previous import");
       continue;
     }
-    if (!cfg.pull) continue;
+    if (!cfg.pull) {
+      record("skipped", "import disabled");
+      continue;
+    }
     if (sale && existing.length) {
-      issues.push(label + " number exists in Khata");
+      review("number exists in Khata");
       continue;
     }
     if (!sale) {
+      const candidates = relatedSales(r.ref, r.party);
+      const source = candidates[0];
       if (
-        existing.length !== 1 ||
-        existing[0].customer_id !== customer ||
-        !r.ledger ||
-        ![norm(cash), norm(bank)].includes(norm(r.ledger))
+        candidates.length > 1 ||
+        numbers("Sales:" + r.ref).some(
+          (s) =>
+            s.active && s.valid && norm(s.party) === norm(r.party) && norm(s.ref) !== norm(r.ref),
+        )
       ) {
-        issues.push(
-          label +
-            (existing.length !== 1
-              ? " needs one Khata bill matching " + r.ref + ". Check sync start date."
-              : existing[0].customer_id !== customer
-                ? " bill belongs to another customer"
-                : " map ledger " + r.ledger + " in Cash or Bank settings"),
+        review("bill reference does not identify one sales voucher for this customer");
+        continue;
+      }
+      if (source && norm(source.number) !== norm(r.ref)) {
+        if (existing.length || numbers("Sales:" + r.ref).length) {
+          review("bill reference does not identify one sales voucher with the same number");
+          continue;
+        }
+        const verified = verifiedSales.get(source);
+        existing = verified ? [verified] : [];
+      }
+      if (!existing.length) {
+        const related =
+          candidates[0] || numbers("Sales:" + r.ref).find((s) => norm(s.party) === norm(r.party));
+        const why = saleReasons.get(related);
+        if (related && plans.includes("Import Sales " + related.number)) {
+          record("pending", "waiting for the sales bill in a later batch");
+          continue;
+        }
+        review(
+          why
+            ? "sales bill " + r.ref + " is blocked. " + why
+            : "bill " +
+                r.ref +
+                " not found in Khata. Check the company, bill date and sync start date",
         );
+        continue;
+      }
+      if (existing.length !== 1 || existing[0].customer_id !== customer) {
+        review(
+          existing.length !== 1
+            ? "multiple Khata bills match this reference"
+            : "bill belongs to another customer",
+        );
+        continue;
+      }
+      if (!r.ledger || ![norm(cash), norm(bank)].includes(norm(r.ledger))) {
+        review("map ledger " + (r.ledger || "(missing)") + " in Cash or Bank settings");
         continue;
       }
       if (
@@ -236,11 +340,13 @@ export async function sync(cfg, store, remote, send, allowed) {
             !imported.has(p.request_key),
         )
       ) {
-        issues.push(label + " possible duplicate receipt");
+        review("possible duplicate receipt");
         continue;
       }
     }
     let created;
+    const problemCount = issues.length,
+      planCount = plans.length;
     const saved = await perform(
       key,
       signature,
@@ -255,8 +361,20 @@ export async function sync(cfg, store, remote, send, allowed) {
       },
       true,
     );
-    if (sale && ((saved && created) || (cfg.preview && plans.includes(label))))
-      added.set(norm(r.number), [{ id: created || "preview:" + r.guid, customer_id: customer }]);
+    if (issues.length > problemCount) record("review", issues.at(-1).slice(label.length + 1));
+    else if (saved) record("imported", "saved in Khata this check");
+    else if (cfg.preview && plans.length > planCount)
+      record("ready", "eligible in preview. No records saved");
+    else
+      record(
+        "pending",
+        plans.length > planCount ? "waiting for next batch" : "waiting for another sync",
+      );
+    if (sale && ((saved && created) || (cfg.preview && plans.length > planCount))) {
+      const item = { id: created || "preview:" + r.guid, customer_id: customer };
+      added.set(norm(r.number), [item]);
+      verifiedSales.set(r, item);
+    }
   }
   if (cfg.push) {
     for (const b of bills) {
@@ -309,5 +427,5 @@ export async function sync(cfg, store, remote, send, allowed) {
       });
     }
   }
-  return { issues, plans, done };
+  return { issues, plans, done, receipts, sales };
 }

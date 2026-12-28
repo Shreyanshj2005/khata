@@ -1,0 +1,97 @@
+import { JSDOM } from "jsdom";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+
+test("packaged connector searches past 699 sales and previews while paused", async () => {
+  const dir = fs.mkdtempSync(join(tmpdir(), "khata-ui-")),
+    root = "http://127.0.0.1:47863/";
+  const marker = join(dir, "KhataConnect", "instance");
+  fs.writeFileSync(join(dir, "ready"), "test-company");
+  const voucher = (type, number, content = "") =>
+    `<VOUCHER><GUID>id-${number}</GUID><VOUCHERTYPENAME>${type}</VOUCHERTYPENAME><VOUCHERNUMBER>${number}</VOUCHERNUMBER><DATE>20251220</DATE>${content}</VOUCHER>`;
+  fs.writeFileSync(
+    join(dir, "vouchers.xml"),
+    Array.from({ length: 699 }, (_, i) => voucher("Sales", 3000 + i)).join("") +
+      voucher(
+        "Receipt",
+        "R-7",
+        `<PARTYLEDGERNAME>Cash</PARTYLEDGERNAME><LEDGERENTRIES.LIST><LEDGERNAME>Cash</LEDGERNAME><AMOUNT>-12</AMOUNT></LEDGERENTRIES.LIST>
+      <LEDGERENTRIES.LIST><LEDGERNAME>Sample Customer</LEDGERNAME><AMOUNT>12</AMOUNT><BILLALLOCATIONS.LIST><NAME>3689</NAME><BILLTYPE>On Account</BILLTYPE><AMOUNT>12</AMOUNT></BILLALLOCATIONS.LIST></LEDGERENTRIES.LIST>`,
+      ) +
+      voucher("Payment", "PAY-9"),
+  );
+  const child = spawn(
+    process.execPath,
+    ["--import", "./simulate.mjs", process.env.KHATA_TEST_APP || "dist/app.cjs", "--background"],
+    { env: { ...process.env, LOCALAPPDATA: dir, SystemRoot: dir }, stdio: "inherit" },
+  );
+  let window;
+  try {
+    for (let n = 0; n < 150 && !fs.existsSync(marker); n++) await wait(50);
+    const token = fs.readFileSync(marker, "utf8");
+    const html = await (await fetch(root)).text();
+    window = new JSDOM(html, {
+      url: root + "#" + token,
+      runScripts: "dangerously",
+      beforeParse(win) {
+        win.fetch = (url, init) =>
+          fetch(new URL(url, root), {
+            ...init,
+            headers: { ...init.headers, Origin: root.slice(0, -1) },
+          });
+      },
+    }).window;
+    const el = (id) => window.document.getElementById(id);
+    async function until(ok) {
+      for (let n = 0; n < 250; n++) {
+        if (ok() && !el("preview").disabled) return;
+        await wait(30);
+      }
+      assert.fail(
+        el("error").textContent + " " + el("title").textContent + " " + el("waiting").textContent,
+      );
+    }
+    await until(() => !el("login").hidden);
+    el("email").value = "client@example.org";
+    el("password").value = "mock-only";
+    el("login").querySelector("button").click();
+    await until(() => el("company").value === "Gupta Retail");
+    el("from").value = "2025-12-04";
+    el("preview").click();
+    await until(() => !el("payments").hidden && !el("approve").hidden);
+    assert.match(el("summary").textContent, /Sales read: 699/);
+    assert.match(el("paymentStats").textContent, /Receipts read: 1.*Review: 1/);
+    assert.match(el("paymentList").textContent, /Receipt R-7.*3689.*On Account/);
+    el("query").value = "20/12/2025";
+    el("query").dispatchEvent(new window.Event("input"));
+    assert.match(el("paymentList").textContent, /Receipt R-7/);
+    el("includeOther").click();
+    assert.match(el("matches").textContent, /of 701/);
+    el("query").value = "PAY-9";
+    el("query").dispatchEvent(new window.Event("input"));
+    assert.match(el("paymentList").textContent, /Payment PAY-9.*not imported/);
+    for (const name of ["written", "imported"]) assert.equal(fs.existsSync(join(dir, name)), false);
+    el("automatic").checked = false;
+    el("connect").click();
+    await until(() => !el("live").hidden);
+    el("pause").click();
+    await until(() => !el("check").hidden);
+    for (const name of ["written", "imported"]) fs.rmSync(join(dir, name), { force: true });
+    el("check").click();
+    await until(() => el("summary").textContent.includes("Preview only"));
+    assert.equal(el("title").textContent, "Sync paused");
+    assert.match(el("paymentList").textContent, /Receipt R-7/);
+    for (const name of ["written", "imported"]) assert.equal(fs.existsSync(join(dir, name)), false);
+  } finally {
+    window?.close();
+    child.kill();
+    if (child.exitCode === null && child.signalCode === null)
+      await new Promise((resolve) => child.once("exit", resolve));
+    fs.rmSync(dir, { force: true, recursive: true });
+  }
+});

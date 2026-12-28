@@ -1,0 +1,62 @@
+KHATA CONNECT v1.1   |   Windows x64   |   TallyPrime
+
+UPDATING AN OLDER VERSION
+If you have your shop login, choose Pause sync, then Disconnect & sign out
+in the old app. This removes that PC's saved login and shortcuts. It leaves
+existing bills and payments in place. Restart Windows to close the old process.
+Open Tally, then the new EXE extracted from this ZIP. Look for v1.1 at the top.
+Closing only the browser tab leaves the old connector running.
+
+For a check without signing out, first pause the old app and wait for Sync paused.
+Close the paused KhataConnect.exe process using Task Manager. Run the extracted
+EXE in the same Windows account and click Check payments while paused. This
+preview does not replace the old installed EXE. Follow the above sign-out steps
+to install v1.1 for future Windows sign-ins. Never run two sync programs at once.
+
+MISSING PAYMENT
+Keep reminders paused while reconciling. Confirm the Tally company and a date
+range including the original sale and receipt. Keep posting to Tally unchecked.
+In Preview sync, use Payment check. Enter the voucher number or DD/MM/YYYY.
+If missing, select Include Sales, Payment and other voucher types. These types
+are listed for checking only and are never treated as incoming receipts.
+READY means eligible for the next sync. REVIEW explains what stopped the import.
+Check the original voucher with the accountant. Do not re-enter the payment.
+Match the verified customer, sale and amount in Khata before resuming reminders.
+
+FRESH SETUP
+
+1. Extract this ZIP on the PC that runs TallyPrime. Use one connector per shop.
+   Open the correct company. Keep TallyPrime running and internet connected.
+   The local Tally HTTP/XML server must be enabled (normally port 9000).
+   Do not expose it to the internet.
+
+2. Double-click KhataConnect.exe. A local page opens in your browser.
+   Sign in with your verified Khata shop owner or admin email and password.
+   No command prompt, API key, shop ID or separate Node.js installation is needed.
+   This build is unsigned. If Windows blocks it, contact your IT administrator.
+
+3. Confirm your shop and Tally company. Check the starting date for vouchers.
+   Today's date is selected by default. All Sundry Debtor ledgers are checked.
+   If needed, change the port and exact Cash, Bank and Sales ledger names under
+   Connection and ledger settings. Click Find companies again after changing port.
+
+4. Choose Preview sync. Check customer matches and voucher changes.
+   By default, only Khata receives changes. Tally is left unchanged.
+   The optional two-way setting can create real vouchers in Tally. Keep it off
+   until your accountant has checked the preview, ledger mappings and backup.
+   Use a test company and test shop for the first trial if possible.
+
+5. Choose Connect & start sync. Leave the install option selected for a desktop
+   shortcut and automatic startup at Windows sign-in. Verify a customer, a bill
+   and a linked payment in Khata. Check the review list before relying on totals.
+
+You may close the browser tab. The app checks every minute while the PC is awake
+and signed in. Reopen Khata Connect for status, pause, resume or disconnect.
+Disconnect removes the saved session and shortcuts. Existing records remain.
+If changing the shop or settings, disconnect and run the original EXE again.
+The installed copy stays in %LOCALAPPDATA%\KhataConnect after disconnect.
+
+Supported records include Sundry Debtors, eligible credit sales and receipts
+linked to a bill. This does not copy all Tally data, inventories or opening balances.
+For WhatsApp, separately configure the shop's WhatsApp Business integration in
+Khata and confirm mobile numbers and customer consent before sending reminders.

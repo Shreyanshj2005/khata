@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Khata Connect</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f2f6f3;
+      color: #15382f;
+      font:
+        16px/1.5 "Segoe UI",
+        Arial,
+        sans-serif;
+    }
+    main {
+      max-width: 566px;
+      margin: 5vh auto;
+      padding: 16px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 21px;
+      font-weight: 700;
+      margin: 0 0 28px;
+    }
+    img {
+      width: 44px;
+      border-radius: 12px;
+    }
+    header small {
+      margin-left: auto;
+      color: #537267;
+      font-size: 12px;
+    }
+    article {
+      border-radius: 22px;
+      background: white;
+      padding: clamp(20px, 5vw, 36px);
+      border: 1px solid #dde6e2;
+      box-shadow: 0 12px 40px #14332b0a;
+    }
+    h1 {
+      font-size: 29px;
+      letter-spacing: -1px;
+      line-height: 1.2;
+      margin: 12px 0;
+    }
+    p,
+    footer {
+      color: #526c65;
+      margin: 10px 0 20px;
+    }
+    footer {
+      font-size: 13px;
+      text-align: center;
+      margin-top: 18px;
+    }
+    label {
+      display: block;
+      font-size: 14px;
+      font-weight: 600;
+      margin: 15px 0 0;
+    }
+    input,
+    select,
+    button {
+      border-radius: 10px;
+      padding: 12px;
+      font: inherit;
+      width: 100%;
+      border: 1px solid #c9d7d1;
+      background: white;
+      color: inherit;
+      margin-top: 5px;
+    }
+    button {
+      background: #096951;
+      border: none;
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+      margin-top: 18px;
+    }
+    button:hover {
+      filter: brightness(0.93);
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+    .light {
+      background: #ecf4f0;
+      color: #105c49;
+    }
+    summary {
+      margin-top: 17px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    input[type="checkbox"] {
+      width: auto;
+      accent-color: #096951;
+    }
+    #step {
+      color: #09745b;
+      letter-spacing: 1.6px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+    #error,
+    #info,
+    #waiting,
+    .panel {
+      background: #eef6f3;
+      border-radius: 12px;
+      padding: 13px;
+      margin-top: 16px;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+      white-space: pre-line;
+    }
+    #error,
+    .warning {
+      background: #fff1db;
+      color: #85440d;
+    }
+    #error:empty,
+    #waiting:empty,
+    [hidden] {
+      display: none !important;
+    }
+    pre {
+      font:
+        13px/1.65 "Segoe UI",
+        sans-serif;
+      max-height: 200px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+    #payments h2 {
+      font-size: 18px;
+      margin: 0 0 6px;
+    }
+    #payments {
+      margin-top: 16px;
+      padding: 14px;
+      border: 1px solid #bad7cc;
+      border-radius: 12px;
+      font-size: 14px;
+    }
+    #paymentList {
+      max-height: 260px;
+      overflow: auto;
+      overflow-wrap: anywhere;
+    }
+    #paymentList p {
+      margin: 0;
+      padding: 10px 0;
+      border-bottom: 1px solid #d8e7e2;
+      white-space: pre-line;
+    }
+    #paymentList p:last-child {
+      border: none;
+    }
+    #paymentList strong {
+      display: block;
+      font-size: 13px;
+    }
+    #paymentList .review {
+      color: #8f4514;
+    }
+    #matches {
+      margin: 8px 0;
+      color: #52685f;
+      font-size: 13px;
+    }
+    #more {
+      margin-top: 8px;
+    }
+    button.link {
+      background: white;
+      color: #725147;
+      font-size: 14px;
+      margin: 6px 0 0;
+    }
+    h1 {
+      overflow-wrap: anywhere;
+    }
+  </style>
+  <main>
+    <header>
+      <img alt="" src="data:image/png;base64,LOGO_DATA" />Khata Connect<small
+        >TALLYPRIME • v1.1</small
+      >
+    </header>
+    <article>
+      <div id="step"></div>
+      <h1 id="title"></h1>
+      <div id="error" role="alert"></div>
+      <div id="waiting" role="status"></div>
+      <form id="login" hidden>
+        <p>
+          Open your company in TallyPrime on this PC. Then sign in with your Khata owner or admin
+          account.
+        </p>
+        <label>Email<input id="email" type="email" required autocomplete="username" /></label
+        ><label
+          >Password<input id="password" type="password" required autocomplete="current-password"
+        /></label>
+        <button>Sign in &amp; find Tally</button>
+      </form>
+      <form id="select" hidden>
+        <label>Khata shop<select id="shop" required></select></label>
+        <label>Tally company<select id="company" required></select></label>
+        <label>Import bills and receipts from<input id="from" type="date" required /></label>
+        <details id="advanced">
+          <summary>Connection and ledger settings</summary>
+          <label
+            >Tally HTTP port<input id="port" type="number" min="1" max="65535" value="9000"
+          /></label>
+          <label>Cash ledger<input id="cash" value="Cash" /></label
+          ><label>Bank or UPI ledger<input id="bank" value="Bank" /></label
+          ><label>Sales ledger<input id="sales" value="Sales" /></label>
+          <label
+            ><input type="checkbox" id="push" /> Also post eligible Khata sales and receipts to
+            Tally</label
+          >
+        </details>
+        <button type="button" id="scan" class="light">Find companies again</button>
+        <button id="preview">Preview sync</button>
+      </form>
+      <section id="results" hidden>
+        <div id="info"></div>
+        <div class="panel" id="summary"></div>
+        <section id="payments" hidden>
+          <h2>Payment check</h2>
+          <div id="paymentStats"></div>
+          <div id="paymentSearch">
+            <label for="query">Find a receipt, bill or date</label>
+            <input
+              id="query"
+              type="search"
+              placeholder="Number or date (DD/MM/YYYY)"
+              autocomplete="off"
+            />
+          </div>
+          <label id="otherToggle"
+            ><input id="includeOther" type="checkbox" /> Include Sales, Payment and other voucher
+            types</label
+          >
+          <div id="matches" role="status"></div>
+          <div id="paymentList"></div>
+          <button type="button" id="more" class="light" hidden>Show more entries</button>
+        </section>
+        <details id="details">
+          <summary>Customers and other vouchers (first 100)</summary>
+          <pre id="lines"></pre>
+        </details>
+        <div id="approve">
+          <p>Preview only. Check the shop, company and ledger names before saving records.</p>
+          <label id="write" class="panel warning"
+            ><input type="checkbox" id="confirmWrite" /> I approve posting eligible vouchers to
+            Tally, including future entries.</label
+          >
+          <label
+            ><input type="checkbox" id="automatic" checked /> Install for my Windows account, add a
+            desktop shortcut and start at sign-in</label
+          >
+          <button id="connect">Connect &amp; start sync</button
+          ><button class="light" id="back">Edit settings</button>
+        </div>
+        <div id="live">
+          <p id="note"></p>
+          <button id="check" class="light" hidden>Check payments while paused</button>
+          <button id="sync">Sync now</button><button class="light" id="pause">Pause sync</button>
+        </div>
+      </section>
+      <button id="disconnect" class="link" hidden>Disconnect &amp; sign out</button>
+    </article>
+    <footer>Keep TallyPrime open and this PC connected to the internet.</footer>
+  </main>
+  <script>
+    const el = (id) => document.getElementById(id),
+      val = (id) => el(id).value,
+      show = (id, on) => (el(id).hidden = !on),
+      put = (id, t) => (el(id).textContent = t);
+    const token = location.hash.slice(1) || sessionStorage.token;
+    if (token) sessionStorage.token = token;
+    history.replaceState(null, "", "/");
+    let mode = "",
+      pending = false;
+    function options(id, list) {
+      el(id).replaceChildren(...list.map(([v, t]) => new Option(t, v)));
+      if (list.length !== 1)
+        el(id).add(new Option(list.length ? "Choose one" : "No company found", "", true, true), 0);
+    }
+    let paymentLines = [],
+      otherLines = [],
+      limit = 30,
+      lastCheck = "";
+    function searchPayments() {
+      const q = val("query")
+        .trim()
+        .toLowerCase()
+        .replace(
+          /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/,
+          (_, d, m, y) => y + "-" + m.padStart(2, "0") + "-" + d.padStart(2, "0"),
+        );
+      const all = el("includeOther").checked ? [...paymentLines, ...otherLines] : paymentLines;
+      const rows = all.filter((line) => line.toLowerCase().includes(q));
+      put(
+        "matches",
+        !all.length
+          ? "No standard Receipt vouchers returned. Try including other voucher types. Check the company and date range."
+          : rows.length
+            ? "Showing " + Math.min(limit, rows.length) + " of " + rows.length
+            : "No match. Check the number, date range and voucher type.",
+      );
+      show("more", rows.length > limit);
+      show("paymentSearch", paymentLines.length || otherLines.length);
+      show("otherToggle", otherLines.length);
+      el("paymentList").replaceChildren(
+        ...rows.slice(0, limit).map((line) => {
+          const item = document.createElement("p"),
+            title = document.createElement("strong");
+          const [heading, ...detail] = line.split("\n");
+          title.textContent = heading;
+          item.append(title, document.createTextNode(detail.join(" ")));
+          if (detail[0]?.startsWith("REVIEW")) item.className = "review";
+          return item;
+        }),
+      );
+    }
+    el("query").oninput = () => {
+      limit = 30;
+      el("paymentList").scrollTop = 0;
+      searchPayments();
+    };
+    el("includeOther").onchange = el("query").oninput;
+    el("more").onclick = () => {
+      limit += 30;
+      searchPayments();
+    };
+    function render(s, action) {
+      const cfg = s.cfg || s.preview?.cfg,
+        r = s.cfg ? s.report : s.preview;
+      mode = s.cfg ? "live" : s.preview ? "approve" : s.shops.length ? "select" : "login";
+      put(
+        "step",
+        {
+          login: "01  /  ACCOUNT",
+          select: "02  /  CONNECT",
+          approve: "03  /  REVIEW",
+          live: "DESKTOP SYNC",
+        }[mode],
+      );
+      put(
+        "title",
+        {
+          login: "Sign in to Khata",
+          select: "Choose your company",
+          approve: "Review your first sync",
+          live: s.paused
+            ? "Sync paused"
+            : s.busy
+              ? "Syncing…"
+              : s.fault
+                ? "Connection needs attention"
+                : r?.issues
+                  ? "Connected • review needed"
+                  : "Connected",
+        }[mode],
+      );
+      put("error", s.fault);
+      put("waiting", s.busy ? "Sync in progress…" : "");
+      for (const id of ["login", "select", "approve", "live"]) show(id, id === mode);
+      show("results", cfg);
+      show("disconnect", mode !== "login" || s.fault);
+      if (mode === "select" && ["scan", "login", "initial"].includes(action)) {
+        const old = val("shop");
+        options(
+          "shop",
+          s.shops.map((x) => [x.id, x.name + " · " + x.id.slice(0, 6)]),
+        );
+        if (old && s.shops.some((x) => x.id === old)) el("shop").value = old;
+        options(
+          "company",
+          s.companies.map((x) => [x, x]),
+        );
+        el("from").max = s.today;
+        el("from").value ||= s.today;
+        el("port").value = s.port || 9000;
+        show("preview", s.companies.length);
+      }
+      if (cfg) {
+        put(
+          "info",
+          cfg.company +
+            " → " +
+            cfg.shop +
+            "\nFrom " +
+            cfg.from +
+            " · " +
+            (cfg.push ? "Two-way sync" : "Import only • no writes to Tally") +
+            "\nCash: " +
+            cfg.cash +
+            " · Bank: " +
+            cfg.bank +
+            (cfg.push ? " · Sales: " + cfg.sales : ""),
+        );
+        put(
+          "summary",
+          r
+            ? (s.cfg ? "Last completed check • " + new Date(r.time).toLocaleString() + "\n" : "") +
+                r.summary
+            : "Waiting for the first successful check.",
+        );
+        el("summary").classList.toggle("warning", !!r?.issues);
+        show("payments", !!r?.payments);
+        show("check", !!s.cfg && s.paused);
+        if (r?.payments && r.time !== lastCheck) {
+          lastCheck = r.time;
+          paymentLines = r.payments.lines;
+          otherLines = r.payments.other;
+          if (action === "preview" || action === "check" || action === "initial") {
+            el("includeOther").checked = false;
+            el("query").value = "";
+            limit = 30;
+          }
+          put("paymentStats", r.payments.summary);
+          searchPayments();
+        }
+        put("lines", r?.lines.join("\n") || "");
+        show("details", r?.lines.length);
+        show("write", cfg.push);
+        if (action === "preview") {
+          el("confirmWrite").checked = false;
+          el("details").open = !!r?.issues;
+        }
+        put(
+          "note",
+          s.paused
+            ? "Resume when you are ready."
+            : "Checks every minute. You can close this tab. " +
+                (s.automatic
+                  ? "Starts at Windows sign-in."
+                  : "Reopen the app after restarting Windows."),
+        );
+        show("pause", !s.paused);
+        put("sync", s.paused ? "Resume sync" : "Sync now");
+      }
+      document.querySelectorAll("button").forEach((b) => (b.disabled = s.busy));
+    }
+    async function call(action, p = {}) {
+      if (pending) return;
+      pending = true;
+      if (action !== "status") {
+        put("waiting", "Please wait…");
+        document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+      }
+      try {
+        const response = await fetch("/api", {
+          method: "POST",
+          headers: { "X-Khata": token, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: action === "initial" ? "status" : action,
+            ...p,
+          }),
+        });
+        if (!response.ok) throw Error();
+        const s = await response.json();
+        render(s, action);
+        return s;
+      } catch {
+        put("error", "Reopen Khata Connect from your desktop.");
+        put("waiting", "");
+        document.querySelectorAll("button").forEach((b) => (b.disabled = false));
+      } finally {
+        pending = false;
+      }
+    }
+    el("login").onsubmit = async (e) => {
+      e.preventDefault();
+      const s = await call("login", {
+        email: val("email"),
+        password: val("password"),
+      });
+      el("password").value = "";
+      if (s?.shops.length) el("scan").click();
+    };
+    el("scan").onclick = () => call("scan", { port: val("port") });
+    el("select").onsubmit = (e) => {
+      e.preventDefault();
+      call("preview", {
+        business: val("shop"),
+        ...Object.fromEntries(
+          ["company", "from", "port", "cash", "sales", "bank"].map((id) => [id, val(id)]),
+        ),
+        push: el("push").checked,
+      });
+    };
+    el("connect").onclick = () =>
+      call("connect", {
+        automatic: el("automatic").checked,
+        confirmWrite: el("confirmWrite").checked,
+      });
+    for (const a of ["sync", "pause", "back", "check"]) el(a).onclick = () => call(a);
+    el("disconnect").onclick = async () => {
+      if (
+        confirm(
+          "Stop syncing and remove the saved login and shortcuts? Imported records will remain.",
+        )
+      ) {
+        const s = await call("disconnect");
+        if (s && !s.fault) location.reload();
+      }
+    };
+    call("initial");
+    setInterval(() => {
+      if (mode === "live") call("status");
+    }, 5000);
+  </script>
+</html>

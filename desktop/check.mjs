@@ -332,3 +332,179 @@ test("preview includes receipt against the newly previewed sale", async () => {
   assert.equal(result.plans.length, 2);
   assert.equal(db.state.payments.length, 0);
 });
+
+import { paymentReport } from "./report.mjs";
+import { otherVouchers } from "./tally.mjs";
+const period = { from: "2026-12-04", to: "2026-12-28" };
+function readEntry({
+  date = "23-Dec-26",
+  value = "1,23,450.5000",
+  type = "receipt",
+  kind = "AGST  REF",
+  ref = "B1",
+  sale = false,
+} = {}) {
+  return parse(
+    wrap(`<VOUCHER><DATE TYPE="Date">${date}</DATE><VOUCHERTYPENAME>${type}</VOUCHERTYPENAME><GUID>ref-${type}</GUID>
+    <VOUCHERNUMBER>${sale ? "B1" : "R7"}</VOUCHERNUMBER>
+    <ALLLEDGERENTRIES.LIST><LEDGERNAME>${sale ? "Sales" : "Cash"}</LEDGERNAME><AMOUNT>${sale ? "" : "-"}${value}</AMOUNT></ALLLEDGERENTRIES.LIST>
+    <ALLLEDGERENTRIES.LIST><LEDGERNAME>Ram &amp; Co</LEDGERNAME><AMOUNT>${sale ? "-" : ""}${value}</AMOUNT>
+    <BILLALLOCATIONS.LIST><NAME>${ref}</NAME><BILLTYPE>${kind}</BILLTYPE><AMOUNT>${sale ? "-" : ""}${value}</AMOUNT></BILLALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>
+    </VOUCHER>`),
+  );
+}
+test("typed date, Indian grouping, empty header and padded decimals match only the allocated party", async () => {
+  const bill = unpack(
+    readEntry({ sale: true, type: "Sales", kind: "New Ref", date: "4-Dec-2026" }),
+    period,
+  )[0];
+  const receipt = unpack(readEntry(), period)[0];
+  assert.equal(bill.date, period.from);
+  assert.equal(receipt.date, b.date);
+  assert.equal(bill.amount, 123450.5);
+  assert.equal(receipt.amount, 123450.5);
+  const db = fake(true),
+    allowed = new Map([["ram & co", { id: "customer" }]]);
+  const preview = await sync(
+    { ...cfg, preview: true, push: false },
+    db,
+    [receipt, bill],
+    assert.fail,
+    allowed,
+  );
+  assert.equal(preview.receipts[0].status, "ready");
+  assert.equal(db.state.journal.length, 0);
+  const write = db.inbound;
+  db.inbound = async (...args) => {
+    await write(...args);
+    return "new";
+  };
+  for (const expected of ["imported", "matched"]) {
+    const result = await sync({ ...cfg, push: false }, db, [receipt, bill], assert.fail, allowed);
+    assert.equal(result.receipts[0].status, expected);
+  }
+  assert.equal(db.state.bills.length, 1);
+  assert.equal(db.state.payments.length, 1);
+  assert.equal(db.state.payments[0].bill_id, "new");
+});
+test("reject ambiguous dates, non-INR expressions, malformed grouping and sub-paise values", () => {
+  for (const date of ["31-Feb-2026", "29-Dec-2026", "12/05/2026", "4-XXX-26"])
+    assert.equal(unpack(readEntry({ date }), period)[0].valid, false);
+  assert.equal(unpack(readEntry(), { from: "1926-01-01", to: "2026-12-28" })[0].valid, false);
+  for (const value of ["1,23.00", "25.001", "USD 12.00", "12.3.4", "1e3", "0.000", "1234,567.89"])
+    assert.equal(unpack(readEntry({ value }), period)[0].valid, false);
+});
+test("receipt detail survives 699 blocked sales, identifies blocked bill and does not write in preview", async () => {
+  const db = fake(true);
+  const base = unpack(readEntry({ sale: true, type: "Sales", kind: "On Account" }), period)[0];
+  const sales = Array.from({ length: 699 }, (_, i) => ({
+    ...base,
+    number: "B" + (i + 1),
+    ref: "B" + (i + 1),
+    guid: "g" + i,
+  }));
+  const r = await sync(
+    { ...cfg, preview: true, push: false },
+    db,
+    [...sales, singleEntry("Cash")],
+    assert.fail,
+  );
+  assert.equal(r.issues.length, 700);
+  const report = paymentReport(r.receipts, true);
+  assert.equal(report.lines.length, 1);
+  assert.match(report.lines[0], /Receipt R7.*Bill B1\nREVIEW.*blocked.*New Ref/);
+  assert.match(report.summary, /Receipts read: 1.*Review: 1/);
+  assert.doesNotMatch(report.summary, /B1|R7|Ram/);
+  assert.equal(db.state.journal.length, 0);
+  assert.equal(db.state.payments.length, 0);
+});
+test("Payment, custom voucher types and sales are searchable but never treated as customer receipts", () => {
+  for (const type of ["Payment", "Bank Receipt", "Journal", "Sales"]) {
+    const doc = readEntry({ type });
+    assert.deepEqual(otherVouchers(doc, period), [{ type, number: "R7", date: b.date }]);
+    assert.equal(unpack(doc, period).filter((x) => x.type === "Receipt").length, 0);
+  }
+  assert.deepEqual(otherVouchers(readEntry(), period), []);
+});
+test("receipt review distinguishes date cutoff, ledger mismatch, payment duplicates and missing debtors", async () => {
+  const r = singleEntry("Cash");
+  for (const [entry, expected, allow] of [
+    [{ ...r, date: "2025-12-31" }, /before the sync/],
+    [{ ...r, ledger: "Bank XYZ" }, /map ledger Bank XYZ/],
+    [{ ...r, amount: 50 }, /duplicate/],
+    [r, /Sundry Debtor/, new Map()],
+    [{ ...r, ref: "B0" }, /bill B0 not found/],
+  ]) {
+    const db = fake(),
+      res = await sync({ ...cfg, push: false }, db, [entry], assert.fail, allow);
+    assert.match(res.receipts[0].reason, expected);
+    assert.equal(db.state.payments.length, 1);
+    assert.equal(db.state.journal.length, 0);
+  }
+});
+test("even a matching bill number cannot override a conflicting Tally reference", async () => {
+  const db = fake();
+  const conflict = {
+    ...remote(null, true),
+    number: "different",
+    ref: "B1",
+    valid: false,
+    reason: "reference mismatch",
+  };
+  const result = await sync(
+    { ...cfg, push: false },
+    db,
+    [singleEntry("Cash"), conflict],
+    assert.fail,
+  );
+  assert.match(result.receipts[0].reason, /does not identify/);
+  assert.equal(db.state.journal.length, 0);
+});
+
+test("a unique separate New Ref links only to the verified Tally sale, including after a restart", async () => {
+  const sale = unpack(
+    readEntry({ type: "Sales", sale: true, kind: "New Ref", ref: "INV-9", date: "04-Dec-26" }),
+    period,
+  )[0];
+  const receipt = unpack(readEntry({ ref: "INV-9" }), period)[0];
+  const allowed = new Map([["ram & co", { id: "customer" }]]);
+  const input = { ...cfg, push: false };
+  const db = fake(true);
+  const write = db.inbound;
+  db.inbound = async (...args) => {
+    await write(...args);
+    return "new";
+  };
+  const preview = await sync(
+    { ...input, preview: true },
+    db,
+    [sale, receipt],
+    assert.fail,
+    allowed,
+  );
+  assert.equal(preview.receipts[0].status, "ready");
+  assert.equal(db.state.bills.length, 0);
+  await sync(input, db, [sale], assert.fail, allowed);
+  assert.equal(db.state.bills[0].bill_number, "B1");
+  for (const state of ["imported", "matched"]) {
+    const res = await sync(input, db, [receipt, sale], assert.fail, allowed);
+    assert.equal(res.receipts[0].status, state);
+  }
+  assert.equal(db.state.payments.length, 1);
+  assert.equal(db.state.payments[0].bill_id, "new");
+  for (const conflict of ["manual", "two-way", "duplicate", "wrong ref", "unmapped"]) {
+    const bad = fake(conflict !== "manual");
+    bad.state.payments = [];
+    const v = conflict === "duplicate" ? [sale, { ...sale, guid: "dup", number: "B2" }] : [sale];
+    const r = conflict === "wrong ref" ? { ...receipt, ref: "B1" } : receipt;
+    const result = await sync(
+      { ...input, push: conflict === "two-way" },
+      bad,
+      [...v, r],
+      assert.fail,
+      conflict === "unmapped" ? undefined : allowed,
+    );
+    assert.equal(result.receipts[0].status, "review", conflict);
+    assert.equal(bad.state.payments.length, 0);
+  }
+});

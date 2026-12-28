@@ -36,61 +36,122 @@ export async function post(cfg, body) {
     }).decode(bytes),
   );
 }
-export function unpack(doc) {
+// Accept only unambiguous INR decimal amounts, including grouped digits.
+// Reject any non-zero fraction of a paisa or currency conversion expression.
+function money(raw) {
+  const value = String(raw ?? "");
+  if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2}0*)?$/.test(value))
+    return NaN;
+  const clean = value.replaceAll(",", "");
+  const [whole, fraction = ""] = clean.split(".");
+  const paise = Number(whole + fraction.padEnd(2, "0").slice(0, 2));
+  return Number.isSafeInteger(paise) && Math.abs(paise) < 2 ** 52 ? paise / 100 : NaN;
+}
+function voucherDate(raw, period) {
+  const value = String(raw ?? "");
+  const match = /^(\d{1,2})-([a-z]{3})-(\d{4}|\d{2})$/i.exec(value);
+  if (!match) return value.replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3");
+  const month =
+    "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(match[2].toLowerCase()) +
+    1;
+  const suffix = "-" + String(month).padStart(2, "0") + "-" + match[1].padStart(2, "0");
+  if (match[3].length === 4) return match[3] + suffix;
+  // Resolve two digits only when the requested window identifies a unique century.
+  if (!period?.from || !period?.to) return value;
+  const first = Number(period.from.slice(0, 2)) * 100 + Number(match[3]);
+  const year = first + suffix < period.from ? first + 100 : first;
+  if (year + suffix > period.to || year + 100 + suffix <= period.to) return value;
+  return year + suffix;
+}
+function voucherType(v) {
+  const name = String(v.VOUCHERTYPENAME || v["@_VCHTYPE"] || "").trim();
+  return { sales: "Sales", receipt: "Receipt" }[name.toLowerCase()] || name;
+}
+// Read only identifying fields from other voucher types for local troubleshooting.
+// Do not pass these rows to the payment importer.
+export function otherVouchers(doc, period) {
+  return array(doc.ENVELOPE?.BODY?.DATA?.COLLECTION?.VOUCHER)
+    .filter((v) => voucherType(v) !== "Receipt")
+    .map((v) => ({
+      type: voucherType(v) || "(no voucher type)",
+      number: String(v.VOUCHERNUMBER || "(unnumbered)"),
+      date: voucherDate(v.DATE, period),
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+export function unpack(doc, period) {
   const env = doc.ENVELOPE,
     col = env?.BODY?.DATA?.COLLECTION;
   if (env?.HEADER?.STATUS !== "1" || col == null)
     throw Error("Tally collection unavailable. Check company, period and HTTP configuration.");
   return array(col.VOUCHER)
-    .filter((v) => ["Sales", "Receipt"].includes(v.VOUCHERTYPENAME || v["@_VCHTYPE"]))
+    .filter((v) => ["Sales", "Receipt"].includes(voucherType(v)))
     .map((v) => {
-      const type = v.VOUCHERTYPENAME || v["@_VCHTYPE"],
+      const type = voucherType(v),
         sale = type === "Sales",
         headerParty = v.PARTYLEDGERNAME,
         number = v.VOUCHERNUMBER;
-      const date = String(v.DATE).replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3");
-      const lines = array(v["ALLLEDGERENTRIES.LIST"] ?? v["LEDGERENTRIES.LIST"]);
-      // In single-entry receipts the header can identify the receiving cash/bank.
-      // Only follow a unique credit carrying the bill reference.
-      const credits = lines.filter(
-        (x) => Number(x.AMOUNT) > 0 && array(x["BILLALLOCATIONS.LIST"]).length,
+      const date = voucherDate(v.DATE, period);
+      const lines = array(v["ALLLEDGERENTRIES.LIST"] ?? v["LEDGERENTRIES.LIST"]).filter(Boolean);
+      // A single-entry receipt can name the cash/bank in its header.
+      // Only a unique allocated credit can override that header. A sale
+      // without a header must have one allocated debit and still pass debtor mapping.
+      const candidates = lines.filter(
+        (x) => money(x.AMOUNT) * (sale ? -1 : 1) > 0 && array(x["BILLALLOCATIONS.LIST"]).length,
       );
-      const party =
-        !sale &&
-        lines.length === 2 &&
-        credits.length === 1 &&
-        (!headerParty || lines.some((x) => x.LEDGERNAME === headerParty && Number(x.AMOUNT) < 0))
-          ? credits[0].LEDGERNAME
-          : headerParty;
+      const canInfer = sale
+        ? !headerParty
+        : lines.length === 2 &&
+          (!headerParty || lines.some((x) => x.LEDGERNAME === headerParty && money(x.AMOUNT) < 0));
+      const party = canInfer && candidates.length === 1 ? candidates[0].LEDGERNAME : headerParty;
       const parties = lines.filter((l) => l.LEDGERNAME === party);
       const l = parties[0],
         alloc = array(l?.["BILLALLOCATIONS.LIST"]),
         ref = alloc[0]?.NAME;
-      const amount = Number(l?.AMOUNT) * (sale ? -1 : 1);
+      const amount = money(l?.AMOUNT) * (sale ? -1 : 1);
       const contra = lines.find((x) => x !== l);
       const marker = String(v.NARRATION || "").match(/^\[KH:([a-f0-9-]{36})\]/)?.[1];
-      const active = !["ISCANCELLED", "ISOPTIONAL", "ISDELETED"].some((k) => /^yes$/i.test(v[k]));
-      const valid = !!(
-        active &&
-        party &&
-        number &&
-        v.GUID &&
-        parties.length === 1 &&
+      const active =
+        !["ISCANCELLED", "ISOPTIONAL", "ISDELETED"].some((k) => /^(yes|true|1)$/i.test(v[k])) &&
+        !/^delete$/i.test(v["@_ACTION"]);
+      const kind = String(alloc[0]?.BILLTYPE || "")
+        .toLowerCase()
+        .replace(/\s+/g, " ");
+      const dateOK =
+        /^\d{4}-\d{2}-\d{2}$/.test(date) &&
         Number.isFinite(Date.parse(date)) &&
-        new Date(date).toISOString().slice(0, 10) === date &&
-        amount > 0 &&
-        /^-?\d+(\.\d{1,2})?$/.test(l.AMOUNT) &&
-        alloc.length === 1 &&
-        ref &&
-        Number(alloc[0].AMOUNT) === Number(l.AMOUNT) &&
-        (sale
-          ? alloc[0].BILLTYPE === "New Ref" && ref === number
-          : alloc[0].BILLTYPE === "Agst Ref" &&
-            lines.length === 2 &&
-            contra.LEDGERNAME &&
-            !array(contra["BILLALLOCATIONS.LIST"]).length &&
-            Number(contra.AMOUNT) === -amount)
-      );
+        new Date(date).toISOString().slice(0, 10) === date;
+      function problem() {
+        if (!active) return "cancelled, optional or deleted";
+        if (typeof number !== "string" || !number || typeof v.GUID !== "string" || !v.GUID)
+          return "missing voucher number or GUID";
+        if (!dateOK) return "unrecognised voucher date";
+        if (period && date > period.to) return "dated after the end of this check";
+        if (typeof party !== "string" || !party || parties.length !== 1)
+          return "check the customer ledger. Expected one party entry";
+        if (!sale && lines.length !== 2)
+          return "split or extra ledger lines. Expected one customer and one cash/bank ledger";
+        if (
+          alloc.length !== 1 ||
+          !ref ||
+          typeof ref !== "string" ||
+          kind !== (sale ? "new ref" : "agst ref")
+        )
+          return sale
+            ? "expected one New Ref. Check bill-wise details for this sale"
+            : "requires one Agst Ref against a bill. On Account, advances and split receipts need review";
+        if (!(amount > 0) || money(alloc[0].AMOUNT) !== money(l.AMOUNT))
+          return "check party amount, debit/credit sign and bill allocation amount";
+        if (
+          !sale &&
+          (typeof contra?.LEDGERNAME !== "string" ||
+            !contra.LEDGERNAME ||
+            array(contra["BILLALLOCATIONS.LIST"]).length ||
+            money(contra.AMOUNT) !== -amount)
+        )
+          return "expected an equal cash or bank debit without bill allocations";
+      }
+      const reason = problem();
       return {
         type,
         number,
@@ -98,15 +159,9 @@ export function unpack(doc) {
         date,
         ref,
         amount,
-        valid,
-        reason:
-          valid || sale
-            ? undefined
-            : !party || parties.length !== 1
-              ? "check the customer ledger"
-              : alloc.length !== 1 || !ref || alloc[0].BILLTYPE !== "Agst Ref"
-                ? "requires one Agst Ref against a bill; On Account, advances and split receipts need review"
-                : "check GUID, voucher number, date and equal party credit and cash/bank debit",
+        valid: !reason,
+        reason,
+        dateOK,
         guid: v.GUID,
         ledger: contra?.LEDGERNAME,
         marker,

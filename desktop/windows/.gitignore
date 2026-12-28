@@ -1,0 +1,4 @@
+public.env
+package/
+node-win-*.tgz
+dist/
