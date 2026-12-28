@@ -28,7 +28,11 @@ test("packaged connector searches past 699 sales and previews while paused", asy
   const child = spawn(
     process.execPath,
     ["--import", "./simulate.mjs", process.env.KHATA_TEST_APP || "dist/app.cjs", "--background"],
-    { env: { ...process.env, LOCALAPPDATA: dir, SystemRoot: dir }, stdio: "inherit" },
+    {
+      cwd: import.meta.dirname,
+      env: { ...process.env, LOCALAPPDATA: dir, SystemRoot: dir },
+      stdio: "inherit",
+    },
   );
   let window;
   try {
@@ -65,6 +69,8 @@ test("packaged connector searches past 699 sales and previews while paused", asy
     el("preview").click();
     await until(() => !el("payments").hidden && !el("approve").hidden);
     assert.match(el("summary").textContent, /Sales read: 699/);
+    assert.match(el("reasons").textContent, /699 × Sales without ledger lines/);
+    assert.match(window.document.querySelector("header").textContent, /v1.2/);
     assert.match(el("paymentStats").textContent, /Receipts read: 1.*Review: 1/);
     assert.match(el("paymentList").textContent, /Receipt R-7.*3689.*On Account/);
     el("query").value = "20/12/2025";
@@ -82,11 +88,21 @@ test("packaged connector searches past 699 sales and previews while paused", asy
     el("pause").click();
     await until(() => !el("check").hidden);
     for (const name of ["written", "imported"]) fs.rmSync(join(dir, name), { force: true });
+    el("checkFrom").value = "2025-04-01";
+    el("checkBank").value = "Sample Bank";
     el("check").click();
     await until(() => el("summary").textContent.includes("Preview only"));
     assert.equal(el("title").textContent, "Sync paused");
     assert.match(el("paymentList").textContent, /Receipt R-7/);
     for (const name of ["written", "imported"]) assert.equal(fs.existsSync(join(dir, name)), false);
+    el("checkBank").value = "Unreviewed";
+    el("sync").click();
+    await until(() => el("error").textContent.includes("Check payments again"));
+    assert.equal(el("title").textContent, "Sync paused");
+    el("checkBank").value = "Sample Bank";
+    el("sync").click();
+    await until(() => el("info").textContent.includes("Sample Bank") && el("check").hidden);
+    assert.match(el("info").textContent, /2025-04-01/);
   } finally {
     window?.close();
     child.kill();

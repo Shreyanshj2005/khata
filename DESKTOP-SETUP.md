@@ -43,7 +43,9 @@ The Windows task KhataTallySync starts now and at subsequent logons. One connect
 
 ## Look up a missing receipt
 
-Use [Khata Connect for Windows](desktop/windows/BUILD.md) or the scheduled worker, one per shop. In v1.1 use **Preview sync** or **Check payments while paused**. Search **Payment check** by receipt number, reference or date. Include other voucher types to locate a Payment, Journal or custom voucher without posting it as customer money. The worker log shows receipts separately from sales.
+Use [Khata Connect for Windows](desktop/windows/BUILD.md) or the scheduled worker, one per shop. In v1.2 use **Preview sync** or **Check payments while paused**. Search **Payment check** by receipt number, reference or date. Include other voucher types to locate a Payment, Journal or custom voucher without posting it as customer money. The worker log shows receipts separately from sales.
+
+Open the newly extracted Windows application as the same Windows user. When a supported older connector is running, approve the update to pause that instance and switch to the new version. It checks the local instance and Windows process identity before closing it. A saved connection from the older release opens paused. Inspect the grouped reasons under **Sync diagnosis**. For import-only connections, edit the start date or cash and bank names while paused and preview again before resuming. Reconnecting is required to change two-way settings.
 
 The selected period needs to include the receipt and any missing original sale. Confirm the shop, active company, mapped debtor, bill allocation and exact cash or bank ledger. A completed check can have zero new records even when there are receipts already in Khata. A preview does not post payments. Check the individual receipt after syncing. On Account, advances, ambiguous references and split receipts remain for review. Never enter the same receipt again to clear a warning.
 

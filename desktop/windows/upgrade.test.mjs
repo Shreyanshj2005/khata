@@ -1,0 +1,140 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existingInstance, proof, release } from "./upgrade.mjs";
+import { wizard } from "./wizard.mjs";
+const secret = "a".repeat(64),
+  origin = "http://127.0.0.1:47863";
+const cfg = {
+  company: "Test company",
+  guid: "test-id",
+  shop: "Test Shop",
+  business: "shop",
+  from: "2025-12-04",
+  cash: "Cash",
+  bank: "Bank",
+  sales: "Sales",
+  pull: true,
+  push: false,
+  preview: false,
+};
+function legacy(opt = {}) {
+  const events = [];
+  const state = { cfg, paused: false, busy: false, automatic: true, tokens: { local: "test" } };
+  const os = {
+    open() {
+      events.push("opened");
+    },
+    confirmUpdate: () => {
+      events.push("prompt");
+      return !opt.cancel;
+    },
+    legacyOwner: () => "1-2",
+    load: () => structuredClone({ ...state, paused: opt.persist === false ? false : state.paused }),
+    save(s) {
+      Object.assign(state, structuredClone(s));
+      events.push("save");
+    },
+    shortcuts(add) {
+      assert.equal(add, true);
+      events.push("install");
+    },
+    closeLegacy(owner) {
+      assert.equal(owner, "1-2");
+      assert.equal(state.paused, true);
+      events.push("close");
+    },
+  };
+  async function request(url, init) {
+    const path = new URL(url).pathname;
+    if (path.startsWith("/check/"))
+      return new Response(opt.bad ? "bad" : proof(secret, path), {
+        headers: opt.version ? { "X-Khata-Release": opt.version } : {},
+      });
+    if (path === "/")
+      return new Response("<title>Khata Connect</title>Review details (up to 100 entries)");
+    assert.equal(path, "/api");
+    assert.equal(init.headers.Origin, origin);
+    assert.equal(init.headers["X-Khata"], secret);
+    const a = JSON.parse(init.body).action;
+    events.push(a);
+    if (a === "pause") state.paused = !opt.refuse;
+    return Response.json({ cfg, paused: state.paused, busy: false });
+  }
+  return { events, state, os, start: () => existingInstance(os, origin, secret, request) };
+}
+test("verified legacy upgrade pauses, checks persisted state, then retires just the old connector", async () => {
+  const env = legacy();
+  assert.equal(await env.start(), "replace");
+  assert.deepEqual(env.events, ["prompt", "status", "pause", "status", "close"]);
+});
+test("never closes an unknown, declined, active or unsaved instance", async () => {
+  const cancelled = legacy({ cancel: true });
+  assert.equal(await cancelled.start(), "cancelled");
+  assert.deepEqual(cancelled.events, ["prompt"]);
+  for (const options of [
+    { bad: true },
+    { version: "future" },
+    { refuse: true },
+    { persist: false },
+  ]) {
+    const env = legacy(options);
+    await assert.rejects(env.start);
+    assert(!env.events.includes("close"));
+  }
+  const current = legacy({ version: release });
+  assert.equal(await current.start(), "opened");
+  assert.deepEqual(current.events, ["opened"]);
+});
+test("old saved connection stays paused across upgrade, previews date and bank edits, then resumes once", async () => {
+  const env = legacy(),
+    runs = [];
+  await env.start();
+  const fake = () => ({
+    run: async (c) => {
+      runs.push(c);
+      return { time: new Date().toISOString() };
+    },
+  });
+  const app = wizard(env.os, fake, true);
+  assert(env.events.includes("install"));
+  assert.equal(app.view().paused, true);
+  await app.tick();
+  await app.action({ action: "sync" });
+  assert.equal(runs.length, 0);
+  const edits = { from: "2025-04-01", bank: "Test bank" };
+  await app.action({ action: "check", ...edits });
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].preview, true);
+  assert.equal(env.state.cfg.from, "2025-12-04");
+  await app.action({ action: "sync", ...edits, bank: "Other" });
+  assert.equal(app.view().paused, true);
+  assert.equal(runs.length, 1);
+  await app.action({ action: "sync", ...edits });
+  assert.equal(runs.length, 2);
+  assert.equal(runs[1].preview, false);
+  assert.equal(runs[1].bank, edits.bank);
+  assert.equal(env.state.cfg.from, edits.from);
+  assert.equal(env.state.tokens.local, "test");
+  assert.equal(env.state.cfg.push, false);
+  assert.equal(env.state.paused, false);
+  assert.equal(wizard(env.os, fake).view().upgrading, false);
+});
+test("two-way saved connections require separate confirmation before resuming", async () => {
+  const env = legacy(),
+    writes = [];
+  env.state.cfg = { ...cfg, push: true };
+  const app = wizard(env.os, () => ({
+    run: async (c) => {
+      if (!c.preview) writes.push(c);
+      return { time: new Date().toISOString() };
+    },
+  }));
+  await app.action({ action: "check", from: "2025-04-01" });
+  assert.match(app.view().fault, /two-way/);
+  await app.action({ action: "check" });
+  await app.action({ action: "sync" });
+  assert.match(app.view().fault, /Confirm/);
+  assert.equal(writes.length, 0);
+  await app.action({ action: "sync", confirmWrite: true });
+  assert.equal(writes.length, 1);
+});

@@ -508,3 +508,97 @@ test("a unique separate New Ref links only to the verified Tally sale, including
     assert.equal(bad.state.payments.length, 0);
   }
 });
+
+import { readVouchers } from "./tally.mjs";
+import { diagnosis } from "./report.mjs";
+test("typed empty tags do not hide LedgerEntries and Dr/Cr signs match the original credit", async () => {
+  const doc = readEntry({ value: "350.00" });
+  const v = doc.ENVELOPE.BODY.DATA.COLLECTION.VOUCHER;
+  v.PARTYLEDGERNAME = { "@_TYPE": "String" };
+  v["LEDGERENTRIES.LIST"] = v["ALLLEDGERENTRIES.LIST"];
+  v["ALLLEDGERENTRIES.LIST"] = { "@_TYPE": "Object" };
+  const [cash, party] = v["LEDGERENTRIES.LIST"];
+  cash.AMOUNT = "350.00 Dr";
+  cash.ISDEEMEDPOSITIVE = "Yes";
+  party.AMOUNT = "350.00 Cr";
+  party.ISDEEMEDPOSITIVE = "No";
+  const receipt = unpack(doc, period)[0];
+  assert.equal(receipt.valid, true);
+  assert.equal(receipt.amount, 350);
+  assert.equal(receipt.party, b.party);
+  cash.ISDEEMEDPOSITIVE = "No";
+  assert.equal(unpack(doc, period)[0].valid, false);
+  cash.ISDEEMEDPOSITIVE = "Yes";
+  party.AMOUNT = "-350.00 Cr";
+  assert.equal(unpack(doc, period)[0].valid, false);
+});
+test("a header-only voucher retries the same company and period through the second ledger view", async () => {
+  const detail = readEntry({ value: "15" });
+  const header = structuredClone(detail);
+  delete header.ENVELOPE.BODY.DATA.COLLECTION.VOUCHER["ALLLEDGERENTRIES.LIST"];
+  const attempts = [];
+  const input = { ...cfg, from: period.from };
+  const send = async (c, query) => {
+    attempts.push(query);
+    return attempts.length === 1 ? header : detail;
+  };
+  const { rows } = await readVouchers(input, period.to, send);
+  assert.equal(attempts.length, 2);
+  for (const xml of attempts) {
+    assert.match(xml, /Shop &amp; Sons/);
+    assert.match(xml, /20261204/);
+    assert.match(xml, /20261228/);
+    assert.match(xml, /TALLYREQUEST>Export/);
+  }
+  assert.match(attempts[1], /LedgerEntries\.BillAllocations/);
+  assert.doesNotMatch(attempts[1], /AllLedgerEntries/);
+  assert.equal(rows[0].valid, true);
+  const db = fake();
+  db.state.payments = [];
+  for (let i = 0; i < 2; i++) await sync({ ...input, push: false }, db, rows, assert.fail);
+  assert.equal(db.state.payments.length, 1);
+  assert.equal(db.state.payments[0].bill_id, b.id);
+});
+test("inconsistent or ambiguous secondary voucher data is held for review", async () => {
+  const detail = readEntry(),
+    header = structuredClone(detail);
+  delete header.ENVELOPE.BODY.DATA.COLLECTION.VOUCHER["ALLLEDGERENTRIES.LIST"];
+  for (const field of [
+    "GUID",
+    "DATE",
+    "PARTYLEDGERNAME",
+    "VOUCHERNUMBER",
+    "duplicate",
+    "offline",
+  ]) {
+    const second = structuredClone(detail),
+      col = second.ENVELOPE.BODY.DATA.COLLECTION;
+    if (field === "duplicate") col.VOUCHER = [col.VOUCHER, col.VOUCHER];
+    else col.VOUCHER[field] = "changed";
+    const res = await readVouchers(cfg, period.to, async (c, q) => {
+      if (q.includes("KhataVouchers")) return header;
+      if (field === "offline") throw Error("offline");
+      return second;
+    });
+    assert.equal(res.rows[0].valid, false);
+  }
+  let reads = 0;
+  await readVouchers(cfg, period.to, async () => {
+    reads++;
+    return readEntry({ kind: "On Account" });
+  });
+  assert.equal(reads, 1);
+});
+test("diagnosis counts all 699 sales without exposing customer or bill identifiers", async () => {
+  const base = unpack(readEntry({ sale: true, type: "Sales", kind: "On Account" }), period)[0];
+  const rows = Array.from({ length: 699 }, (_, i) => ({
+    ...base,
+    number: "INV" + i,
+    guid: "id-" + i,
+  }));
+  const r = await sync({ ...cfg, preview: true, push: false }, fake(true), rows, assert.fail);
+  const summary = diagnosis(r, { allowed: new Map(), issues: [] }, rows);
+  assert.match(summary, /699 × Sales without one New Ref/);
+  assert.match(summary, /No standard Receipt/);
+  assert.doesNotMatch(summary, /INV|Ram/);
+});

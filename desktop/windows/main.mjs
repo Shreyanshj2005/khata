@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
-import { randomBytes, createHmac } from "node:crypto";
+import { release, proof, existingInstance } from "./upgrade.mjs";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { join } from "node:path";
 import { wizard } from "./wizard.mjs";
@@ -12,10 +13,11 @@ const host = "127.0.0.1",
 const token = randomBytes(32).toString("hex"),
   background = process.argv.includes("--background");
 const file = join(os.home, "instance");
-const proof = (t, c) => createHmac("sha256", t).update(c).digest("hex");
+let switching = false;
 let app,
   last = Date.now();
 const server = createServer(async (req, res) => {
+  res.setHeader("X-Khata-Release", release);
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader(
@@ -50,33 +52,29 @@ const server = createServer(async (req, res) => {
     send(400, "Please refresh and retry.");
   }
 });
-server.on("error", async () => {
+server.on("error", async (err) => {
+  if (background) process.exit(0);
   try {
-    const t = fs.readFileSync(file, "utf8"),
-      path = "/check/" + token;
-    if (
-      !/^[a-f0-9]{64}$/.test(t) ||
-      (await (
-        await fetch(origin + path, {
-          redirect: "error",
-          signal: AbortSignal.timeout(2000),
-        })
-      ).text()) !== proof(t, path)
-    )
-      throw Error();
-    if (!background) os.open(origin + "/#" + t);
+    if (switching || err.code !== "EADDRINUSE") throw Error("busy");
+    const outcome = await existingInstance(os, origin, fs.readFileSync(file, "utf8"));
+    if (outcome !== "replace") process.exit(0);
+    switching = true;
+    server.listen(port, host);
   } catch {
-    if (!background) os.alertUser();
+    os.updateError();
+    process.exit(1);
   }
-  process.exit(0);
 });
-server.listen(port, host, () => {
+server.on("listening", () => {
   fs.writeFileSync(file, token, { mode: 0o600 });
-  app = wizard(os, backend);
+  app = wizard(os, backend, switching);
   if (!background) os.open(origin + "/#" + token);
-  app.tick();
+  if (app.view().upgrading && !app.view().fault) app.action({ action: "check" });
+  else app.tick();
   setInterval(() => {
     if (!app.view().cfg && !app.view().busy && Date.now() - last > 900000) process.exit(0);
     app.tick();
   }, 60000);
 });
+
+server.listen(port, host);

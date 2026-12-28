@@ -197,7 +197,7 @@
   <main>
     <header>
       <img alt="" src="data:image/png;base64,LOGO_DATA" />Khata Connect<small
-        >TALLYPRIME • v1.1</small
+        >TALLYPRIME • v1.2</small
       >
     </header>
     <article>
@@ -238,7 +238,22 @@
       </form>
       <section id="results" hidden>
         <div id="info"></div>
+        <div id="upgrade" class="panel" hidden>
+          v1.2 • Sync paused for review. Check the company, dates and ledgers. No payment will be
+          saved until you resume.
+        </div>
+        <section id="adjust" hidden>
+          <label>Include bills and receipts from<input type="date" id="checkFrom" /></label>
+          <small>Include the original sales bill as well as the receipt.</small>
+          <details>
+            <summary>Cash, bank and UPI ledger names</summary>
+            <label>Cash ledger<input id="checkCash" /></label>
+            <label>Bank or UPI ledger<input id="checkBank" /></label>
+          </details>
+        </section>
+        <button id="check" class="light" hidden>Check payments while paused</button>
         <div class="panel" id="summary"></div>
+        <div id="reasons" class="panel warning" hidden></div>
         <section id="payments" hidden>
           <h2>Payment check</h2>
           <div id="paymentStats"></div>
@@ -278,7 +293,10 @@
         </div>
         <div id="live">
           <p id="note"></p>
-          <button id="check" class="light" hidden>Check payments while paused</button>
+          <label class="panel warning" id="restoreWrite" hidden
+            ><input type="checkbox" id="allowWrite" /> Resume my existing two-way connection,
+            including posting to Tally.</label
+          >
           <button id="sync">Sync now</button><button class="light" id="pause">Pause sync</button>
         </div>
       </section>
@@ -304,7 +322,8 @@
     let paymentLines = [],
       otherLines = [],
       limit = 30,
-      lastCheck = "";
+      lastCheck = "",
+      editing = false;
     function searchPayments() {
       const q = val("query")
         .trim()
@@ -399,6 +418,18 @@
         el("port").value = s.port || 9000;
         show("preview", s.companies.length);
       }
+      const paused = !!s.cfg && !!s.paused;
+      if (paused && !editing) {
+        el("checkFrom").max = s.today;
+        el("checkFrom").value = s.draft?.from || cfg.from;
+        el("checkCash").value = s.draft?.cash || cfg.cash;
+        el("checkBank").value = s.draft?.bank || cfg.bank;
+        el("allowWrite").checked = false;
+      }
+      editing = paused;
+      show("adjust", paused && !cfg?.push);
+      show("upgrade", s.upgrading);
+      show("restoreWrite", s.upgrading && cfg?.push);
       if (cfg) {
         put(
           "info",
@@ -423,6 +454,8 @@
             : "Waiting for the first successful check.",
         );
         el("summary").classList.toggle("warning", !!r?.issues);
+        show("reasons", !!r?.diagnosis);
+        put("reasons", r?.diagnosis || "");
         show("payments", !!r?.payments);
         show("check", !!s.cfg && s.paused);
         if (r?.payments && r.time !== lastCheck) {
@@ -454,7 +487,17 @@
                   : "Reopen the app after restarting Windows."),
         );
         show("pause", !s.paused);
-        put("sync", s.paused ? "Resume sync" : "Sync now");
+        show("sync", !s.upgrading || !!s.draft);
+        put(
+          "sync",
+          s.paused
+            ? s.needsInstall
+              ? "Update shortcuts & resume sync"
+              : s.draft
+                ? "Save settings & resume sync"
+                : "Resume sync"
+            : "Sync now",
+        );
       }
       document.querySelectorAll("button").forEach((b) => (b.disabled = s.busy));
     }
@@ -511,7 +554,20 @@
         automatic: el("automatic").checked,
         confirmWrite: el("confirmWrite").checked,
       });
-    for (const a of ["sync", "pause", "back", "check"]) el(a).onclick = () => call(a);
+    for (const a of ["pause", "back"]) el(a).onclick = () => call(a);
+    for (const a of ["sync", "check"])
+      el(a).onclick = () =>
+        call(
+          a,
+          editing
+            ? {
+                from: val("checkFrom"),
+                cash: val("checkCash"),
+                bank: val("checkBank"),
+                confirmWrite: el("allowWrite").checked,
+              }
+            : {},
+        );
     el("disconnect").onclick = async () => {
       if (
         confirm(

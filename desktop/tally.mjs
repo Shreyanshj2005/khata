@@ -39,7 +39,10 @@ export async function post(cfg, body) {
 // Accept only unambiguous INR decimal amounts, including grouped digits.
 // Reject any non-zero fraction of a paisa or currency conversion expression.
 function money(raw) {
-  const value = String(raw ?? "");
+  let value = String(raw ?? "").trim();
+  // A formatted unsigned amount may have an explicit debit/credit suffix.
+  const marked = /^([\d,.]+)\s+(Dr|Cr)\.?$/i.exec(value);
+  if (marked) value = (/^dr$/i.test(marked[2]) ? "-" : "") + marked[1];
   if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2}0*)?$/.test(value))
     return NaN;
   const clean = value.replaceAll(",", "");
@@ -63,8 +66,14 @@ function voucherDate(raw, period) {
   if (year + suffix > period.to || year + 100 + suffix <= period.to) return value;
   return year + suffix;
 }
+const blank = (v) =>
+  v == null ||
+  v === "" ||
+  (typeof v === "object" && !Array.isArray(v) && Object.keys(v).every((k) => k.startsWith("@_")));
+const nameKey = (v) => (typeof v === "string" ? v.trim().toLowerCase() : "");
+const entries = (v, k) => array(v[k + ".LIST"]).filter((x) => !blank(x));
 function voucherType(v) {
-  const name = String(v.VOUCHERTYPENAME || v["@_VCHTYPE"] || "").trim();
+  const name = String(blank(v.VOUCHERTYPENAME) ? v["@_VCHTYPE"] || "" : v.VOUCHERTYPENAME).trim();
   return { sales: "Sales", receipt: "Receipt" }[name.toLowerCase()] || name;
 }
 // Read only identifying fields from other voucher types for local troubleshooting.
@@ -89,24 +98,28 @@ export function unpack(doc, period) {
     .map((v) => {
       const type = voucherType(v),
         sale = type === "Sales",
-        headerParty = v.PARTYLEDGERNAME,
+        headerParty = blank(v.PARTYLEDGERNAME) ? "" : v.PARTYLEDGERNAME,
         number = v.VOUCHERNUMBER;
       const date = voucherDate(v.DATE, period);
-      const lines = array(v["ALLLEDGERENTRIES.LIST"] ?? v["LEDGERENTRIES.LIST"]).filter(Boolean);
+      const all = entries(v, "ALLLEDGERENTRIES");
+      const lines = all.length ? all : entries(v, "LEDGERENTRIES");
       // A single-entry receipt can name the cash/bank in its header.
       // Only a unique allocated credit can override that header. A sale
       // without a header must have one allocated debit and still pass debtor mapping.
       const candidates = lines.filter(
-        (x) => money(x.AMOUNT) * (sale ? -1 : 1) > 0 && array(x["BILLALLOCATIONS.LIST"]).length,
+        (x) => money(x.AMOUNT) * (sale ? -1 : 1) > 0 && entries(x, "BILLALLOCATIONS").length,
       );
       const canInfer = sale
         ? !headerParty
         : lines.length === 2 &&
-          (!headerParty || lines.some((x) => x.LEDGERNAME === headerParty && money(x.AMOUNT) < 0));
+          (!headerParty ||
+            lines.some(
+              (x) => nameKey(x.LEDGERNAME) === nameKey(headerParty) && money(x.AMOUNT) < 0,
+            ));
       const party = canInfer && candidates.length === 1 ? candidates[0].LEDGERNAME : headerParty;
-      const parties = lines.filter((l) => l.LEDGERNAME === party);
+      const parties = lines.filter((l) => nameKey(l.LEDGERNAME) === nameKey(party));
       const l = parties[0],
-        alloc = array(l?.["BILLALLOCATIONS.LIST"]),
+        alloc = l ? entries(l, "BILLALLOCATIONS") : [],
         ref = alloc[0]?.NAME;
       const amount = money(l?.AMOUNT) * (sale ? -1 : 1);
       const contra = lines.find((x) => x !== l);
@@ -127,8 +140,14 @@ export function unpack(doc, period) {
           return "missing voucher number or GUID";
         if (!dateOK) return "unrecognised voucher date";
         if (period && date > period.to) return "dated after the end of this check";
+        if (!lines.length) return "no ledger lines returned by Tally";
         if (typeof party !== "string" || !party || parties.length !== 1)
           return "check the customer ledger. Expected one party entry";
+        const opposite = (line, debit) =>
+          /^(yes|no)$/i.test(line?.ISDEEMEDPOSITIVE) &&
+          /^yes$/i.test(line.ISDEEMEDPOSITIVE) !== debit;
+        if (opposite(l, sale) || (!sale && opposite(contra, true)))
+          return "debit and credit indicators conflict with voucher type";
         if (!sale && lines.length !== 2)
           return "split or extra ledger lines. Expected one customer and one cash/bank ledger";
         if (
@@ -146,7 +165,7 @@ export function unpack(doc, period) {
           !sale &&
           (typeof contra?.LEDGERNAME !== "string" ||
             !contra.LEDGERNAME ||
-            array(contra["BILLALLOCATIONS.LIST"]).length ||
+            entries(contra, "BILLALLOCATIONS").length ||
             money(contra.AMOUNT) !== -amount)
         )
           return "expected an equal cash or bank debit without bill allocations";
@@ -162,6 +181,10 @@ export function unpack(doc, period) {
         valid: !reason,
         reason,
         dateOK,
+        // Only a completely absent entry list is eligible for the second read.
+        // A partial/split allocation remains blocked even if another export differs.
+        missingLines: !lines.length,
+        headerParty,
         guid: v.GUID,
         ledger: contra?.LEDGERNAME,
         marker,
@@ -197,4 +220,49 @@ export function confirmed(doc) {
     !Number(r.IGNORED || 0) &&
     !Number(r.EXCEPTIONS || 0)
   );
+}
+
+// Some voucher views expose LedgerEntries instead of AllLedgerEntries.
+// The second read is optional, read-only and limited to the same company and dates.
+// It may complete a header-only voucher, never replace an existing allocation.
+export async function readVouchers(cfg, to, send = post) {
+  const query = collection(cfg, to);
+  const doc = await send(cfg, query);
+  const period = { from: cfg.from, to };
+  const rows = unpack(doc, period);
+  const incomplete = rows.filter(
+    (r) => r.active && r.guid && r.missingLines && r.dateOK && r.date >= cfg.from && r.date <= to,
+  );
+  if (!incomplete.length) return { doc, rows };
+  const alternate = query
+    .replaceAll("KhataVouchers", "KhataLedgerView")
+    .replaceAll("AllLedgerEntries.", "LedgerEntries.");
+  let second;
+  try {
+    second = unpack(await send(cfg, alternate), period);
+  } catch {
+    return { doc, rows };
+  }
+  const seen = new Map(),
+    matches = new Map();
+  for (const row of rows) seen.set(row.guid, (seen.get(row.guid) || 0) + 1);
+  for (const row of second) matches.set(row.guid, matches.has(row.guid) ? null : row);
+  for (const row of incomplete) {
+    const other = matches.get(row.guid);
+    if (
+      seen.get(row.guid) !== 1 ||
+      !other?.valid ||
+      !other.active ||
+      other.number !== row.number ||
+      other.type !== row.type ||
+      other.date !== row.date ||
+      other.remote !== row.remote ||
+      other.marker !== row.marker ||
+      typeof row.headerParty !== "string" ||
+      nameKey(row.headerParty) !== nameKey(other.headerParty)
+    )
+      continue;
+    Object.assign(row, other);
+  }
+  return { doc, rows };
 }

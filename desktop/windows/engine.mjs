@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
-import { post, collection, unpack, otherVouchers } from "../tally.mjs";
+import { post, readVouchers, otherVouchers } from "../tally.mjs";
 import { debtors, debtorCollection, importLedgers } from "../ledgers.mjs";
-import { paymentReport } from "../report.mjs";
+import { paymentReport, diagnosis } from "../report.mjs";
 import { storeFor } from "../store.mjs";
 import { sync } from "../sync.mjs";
 export const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
@@ -80,9 +80,9 @@ export function backend(storage) {
         await store.bind();
         bound = true;
         const to = today();
-        const doc = await post(cfg, collection(cfg, to));
+        const { doc, rows: vouchers } = await readVouchers(cfg, to);
         const period = { from: cfg.from, to };
-        const vouchers = unpack(doc, period);
+
         const ledgers = await importLedgers(
           cfg,
           store,
@@ -123,6 +123,7 @@ export function backend(storage) {
         );
         return {
           summary,
+          diagnosis: diagnosis(result, ledgers, vouchers),
           payments,
           lines: [...issues, ...ledgers[list], ...result[list]]
             .filter((line) => !line.startsWith("Import Receipt "))

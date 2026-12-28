@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
-import { collection, unpack, post } from "./tally.mjs";
+import { readVouchers, post } from "./tally.mjs";
 import { paymentReport } from "./report.mjs";
 import { storeFor } from "./store.mjs";
 import { debtors, debtorCollection, importLedgers } from "./ledgers.mjs";
@@ -115,7 +115,7 @@ do {
     await store.bind();
     bound = true;
     const to = today();
-    const remote = unpack(await post(cfg, collection(cfg, to)), { from: cfg.from, to });
+    const { rows: remote } = await readVouchers(cfg, to);
     const ledgers =
       cfg.pull && cfg.importCustomers !== false
         ? await importLedgers(cfg, store, debtors(await post(cfg, debtorCollection(cfg))))

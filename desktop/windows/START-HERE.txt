@@ -1,27 +1,38 @@
-KHATA CONNECT v1.1   |   Windows x64   |   TallyPrime
+KHATA CONNECT v1.2   |   Windows x64   |   TallyPrime
 
-UPDATING AN OLDER VERSION
-If you have your shop login, choose Pause sync, then Disconnect & sign out
-in the old app. This removes that PC's saved login and shortcuts. It leaves
-existing bills and payments in place. Restart Windows to close the old process.
-Open Tally, then the new EXE extracted from this ZIP. Look for v1.1 at the top.
-Closing only the browser tab leaves the old connector running.
+UPDATE AN EXISTING SHOP
 
-For a check without signing out, first pause the old app and wait for Sync paused.
-Close the paused KhataConnect.exe process using Task Manager. Run the extracted
-EXE in the same Windows account and click Check payments while paused. This
-preview does not replace the old installed EXE. Follow the above sign-out steps
-to install v1.1 for future Windows sign-ins. Never run two sync programs at once.
+1. Keep the correct Tally company open. In the old Khata Connect, choose
+   Pause sync and wait for the check to finish. Keep reminders paused.
+   You do not need to disconnect, delete data or sign out.
+2. Extract this ZIP to a new folder. Open KhataConnect.exe from that folder.
+   If the old connector is detected, choose Yes to update. The update checks
+   the running connector, confirms it is idle, and closes only that connector.
+   Your saved login and shop are kept. If you had automatic startup, the
+   installed copy is updated. Look for v1.2 in the NEW browser tab.
+3. The new version opens a paused preview for the existing connection.
+   Review the shop, company and starting date. Include both the sale date
+   and the receipt date for any bill missing from Khata.
+   For import only, adjust the Cash or Bank ledger to match Tally if needed.
+   After any edit click Check payments while paused.
+4. Look at Sync diagnosis and Payment check. Search by voucher number,
+   bill reference or date (DD/MM/YYYY). Include other voucher types if needed.
+   READY means eligible in preview. MATCHED means already imported.
+   REVIEW means check the specific reason before relying on the totals.
+   On Account, advances and split receipts are not automatically allocated.
+5. If Tally shows Backup Failed or data exceptions, check them in Tally first.
+   Confirm a successful backup before applying historical changes.
+   Only after reviewing the results, click Save settings & resume sync
+   (or Update shortcuts & resume sync). Verify a known customer's bill,
+   payment and remaining amount before turning reminders back on.
 
-MISSING PAYMENT
-Keep reminders paused while reconciling. Confirm the Tally company and a date
-range including the original sale and receipt. Keep posting to Tally unchecked.
-In Preview sync, use Payment check. Enter the voucher number or DD/MM/YYYY.
-If missing, select Include Sales, Payment and other voucher types. These types
-are listed for checking only and are never treated as incoming receipts.
-READY means eligible for the next sync. REVIEW explains what stopped the import.
-Check the original voucher with the accountant. Do not re-enter the payment.
-Match the verified customer, sale and amount in Khata before resuming reminders.
+If the update cannot identify the old connector, wait for its sync to finish,
+pause it and use Task Manager to end ONLY the paused KhataConnect.exe.
+Open this ZIP's extracted EXE again. Close any old browser tabs. Keep Tally open.
+Do not run the old connector again. Do not re-enter a missing payment.
+
+If you need help, share only the Sync diagnosis counts and the reason shown
+under Payment check. Hide names, mobile numbers and account details.
 
 FRESH SETUP
 
@@ -53,7 +64,7 @@ FRESH SETUP
 You may close the browser tab. The app checks every minute while the PC is awake
 and signed in. Reopen Khata Connect for status, pause, resume or disconnect.
 Disconnect removes the saved session and shortcuts. Existing records remain.
-If changing the shop or settings, disconnect and run the original EXE again.
+To change shops, disconnect and run v1.2 again. For dates or bank mapping, pause first.
 The installed copy stays in %LOCALAPPDATA%\KhataConnect after disconnect.
 
 Supported records include Sundry Debtors, eligible credit sales and receipts
