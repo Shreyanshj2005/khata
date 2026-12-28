@@ -70,6 +70,34 @@ grant usage on schema auth to authenticated;set app.uid='00000000-0000-4000-8000
   assert.equal(+(await one("select count(*) from customers")), 2);
   assert.equal(await one("select mobile from customers where name='Trader'"), "9123456789");
   assert.equal(+(await one("select opening_balance from customers where name='Trader'")), 0);
+  // Latest customer balances share the existing shop-scoped journal, separate from vouchers.
+  const dueDoc = (amount) =>
+    JSON.stringify({
+      business: b,
+      company: "Test",
+      asOf: "2026-12-28",
+      checkedAt: "2026-12-28T15:00:00Z",
+      entries: [[row.id, amount]],
+      unlinked: 0,
+    });
+  await db.query(
+    "insert into khata_tally_journal(business_id,doc_key,signature,state,detail,updated_at) values($1,'snapshot:customer-dues:v1','tally-ledger-closing-inr-v1','done',$2,now())",
+    [b, dueDoc(100000)],
+  );
+  for (const amount of [75000, 75000, 0]) {
+    const out = await db.query(
+      "update khata_tally_journal set detail=$1,state='done',updated_at=now() where business_id=$2 and doc_key='snapshot:customer-dues:v1' and signature='tally-ledger-closing-inr-v1' returning detail",
+      [dueDoc(amount), b],
+    );
+    assert.equal(JSON.parse(out.rows[0].detail).entries[0][1], amount);
+    assert.equal(
+      +(await one(
+        "select count(*) from khata_tally_journal where doc_key='snapshot:customer-dues:v1'",
+      )),
+      1,
+    );
+    assert.equal(+(await one("select balance_due from customer_balances where name='Trader'")), 0);
+  }
   const attempt = `insert into whatsapp_messages(business_id,customer_id,kind,dedupe_key,recipient,message_preview) values('${b}','${row.id}','due_today','test-opt','919123456789','demo')`;
   await db.exec("reset role;" + attempt + ";set role authenticated");
   assert.equal(+(await one("select count(*) from whatsapp_messages")), 0);

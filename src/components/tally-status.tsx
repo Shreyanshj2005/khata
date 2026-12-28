@@ -29,7 +29,14 @@ export function TallyStatus({ shop }: { shop: string }) {
   useEffect(() => {
     if (data && data.checked_at !== last.current) {
       last.current = data.checked_at;
-      for (const key of ["bills", "customers", "dashboard", "customer", "ledger-contact"])
+      for (const key of [
+        "bills",
+        "customers",
+        "dashboard",
+        "customer",
+        "ledger-contact",
+        "tally-dues",
+      ])
         void client.invalidateQueries({ queryKey: [key, shop] });
     }
   }, [data, client, shop]);

@@ -102,7 +102,7 @@ export function confirmUpdate() {
   return (
     ps(
       `Add-Type -AssemblyName PresentationFramework
-$reply=[System.Windows.MessageBox]::Show('Update Khata Connect to v1.2? The old connector will pause and close. Your saved shop and login will stay on this PC. Existing automatic shortcuts will use v1.2. Sync stays paused for a preview. TallyPrime will stay open.', 'Khata Connect update', 'YesNo','Question','No')
+$reply=[System.Windows.MessageBox]::Show('Update Khata Connect to v1.3? The old connector will pause and close. Your saved shop and login will stay on this PC. Existing automatic shortcuts will use v1.3. Sync stays paused for a preview. TallyPrime will stay open.', 'Khata Connect update', 'YesNo','Question','No')
 [Console]::Write($reply.ToString())`,
       "",
       180000,
@@ -111,5 +111,5 @@ $reply=[System.Windows.MessageBox]::Show('Update Khata Connect to v1.2? The old 
 }
 export function updateError() {
   ps(`Add-Type -AssemblyName PresentationFramework
-[System.Windows.MessageBox]::Show('Could not safely switch to v1.2. Wait for any sync to finish. Pause the old connector, close just KhataConnect.exe in Task Manager and reopen this new file. Leave TallyPrime running.','Khata Connect update')`);
+[System.Windows.MessageBox]::Show('Could not safely switch to v1.3. Wait for any sync to finish. Pause the old connector, close just KhataConnect.exe in Task Manager and reopen this new file. Leave TallyPrime running.','Khata Connect update')`);
 }

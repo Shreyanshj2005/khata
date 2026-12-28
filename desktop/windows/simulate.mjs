@@ -24,7 +24,7 @@ globalThis.fetch = async (req, opts = {}) => {
     const body = opts.body.includes("KhataCompanies")
       ? '<COMPANY NAME="Gupta Retail"><GUID>' + id + "</GUID></COMPANY>"
       : opts.body.includes("KhataDebtors")
-        ? '<LEDGER NAME="Sample Customer"><GUID>TEST01</GUID></LEDGER>'
+        ? '<LEDGER NAME="Sample Customer"><GUID>TEST01</GUID><CLOSINGBALANCE TYPE="Amount">-1250.50</CLOSINGBALANCE></LEDGER>'
         : fs.existsSync(join(dir, "vouchers.xml"))
           ? fs.readFileSync(join(dir, "vouchers.xml"), "utf8")
           : "";
@@ -51,6 +51,16 @@ globalThis.fetch = async (req, opts = {}) => {
     return Response.json([
       { guid: "TEST01", action: "Create", id: body.p_preview ? null : user.id },
     ]);
+  }
+  if (
+    path.endsWith("/khata_tally_journal") &&
+    u.searchParams.get("doc_key")?.startsWith("eq.snapshot:")
+  )
+    return Response.json(null);
+  if (path.endsWith("/khata_tally_journal") && method === "POST") {
+    const row = JSON.parse(opts.body);
+    if (row.doc_key === "snapshot:customer-dues:v1")
+      fs.writeFileSync(join(dir, "dues.json"), row.detail);
   }
   if (method !== "GET") fs.writeFileSync(join(dir, "written"), "1");
   if (path.endsWith("/khata_tally_status"))

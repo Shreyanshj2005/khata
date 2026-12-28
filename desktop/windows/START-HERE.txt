@@ -1,4 +1,18 @@
-KHATA CONNECT v1.2   |   Windows x64   |   TallyPrime
+KHATA CONNECT v1.3   |   Windows x64   |   TallyPrime
+
+CHECK A CUSTOMER DUE
+
+Keep the correct Tally company open. In Tally due preview, search the
+customer's name. Compare their due or advance with the ledger in Tally.
+Earlier transactions are included in the closing balance even if the
+voucher start date is later. The preview does not publish any amount.
+
+After confirming the preview, choose Save settings & resume sync, or
+Connect & start sync on first setup. Look for Tally balances saved.
+In the updated Khata website, open Customers as an owner or admin.
+A Tally due shows the remaining amount to collect. Tally advance means
+a credit in favour of the customer. Check the time of the last sync.
+If amounts differ, compare the records before sending a reminder.
 
 UPDATE AN EXISTING SHOP
 
@@ -9,7 +23,7 @@ UPDATE AN EXISTING SHOP
    If the old connector is detected, choose Yes to update. The update checks
    the running connector, confirms it is idle, and closes only that connector.
    Your saved login and shop are kept. If you had automatic startup, the
-   installed copy is updated. Look for v1.2 in the NEW browser tab.
+   installed copy is updated. Look for v1.3 in the NEW browser tab.
 3. The new version opens a paused preview for the existing connection.
    Review the shop, company and starting date. Include both the sale date
    and the receipt date for any bill missing from Khata.
@@ -64,7 +78,7 @@ FRESH SETUP
 You may close the browser tab. The app checks every minute while the PC is awake
 and signed in. Reopen Khata Connect for status, pause, resume or disconnect.
 Disconnect removes the saved session and shortcuts. Existing records remain.
-To change shops, disconnect and run v1.2 again. For dates or bank mapping, pause first.
+To change shops, disconnect and run v1.3 again. For dates or bank mapping, pause first.
 The installed copy stays in %LOCALAPPDATA%\KhataConnect after disconnect.
 
 Supported records include Sundry Debtors, eligible credit sales and receipts

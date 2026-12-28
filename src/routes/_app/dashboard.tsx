@@ -1,3 +1,5 @@
+import { useTallyDues } from "@/lib/use-tally-dues";
+import { TallyOverview } from "@/components/tally-dues";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { AlertTriangle, CalendarClock, HandCoins, Users } from "lucide-react";
@@ -32,6 +34,7 @@ function DashboardPage() {
   const { data: summary } = useSuspenseQuery(dashboardQueryOptions(business.businessId));
   const { data: customers } = useSuspenseQuery(customersQueryOptions(business.businessId));
 
+  const tally = useTallyDues();
   const topBalances = customers.filter((customer) => (customer.balance_due ?? 0) > 0).slice(0, 6);
 
   return (
@@ -41,9 +44,10 @@ function DashboardPage() {
         <p className="text-sm text-muted-foreground">Where your shop's credit stands right now.</p>
       </div>
 
+      <TallyOverview {...tally} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
-          label="Total outstanding"
+          label={tally.data ? "Khata outstanding" : "Total outstanding"}
           value={formatMoney(summary?.total_pending, business.currencyCode)}
           icon={HandCoins}
           tone="primary"
@@ -94,7 +98,9 @@ function DashboardPage() {
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-foreground">Largest balances</h2>
+          <h2 className="text-sm font-semibold text-foreground">
+            {tally.data ? "Largest Khata balances" : "Largest balances"}
+          </h2>
           <Link
             to="/customers"
             className="text-sm font-medium text-primary underline underline-offset-4"
@@ -105,7 +111,9 @@ function DashboardPage() {
 
         {topBalances.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-            No one owes money right now. Add a customer to start your khata.
+            {tally.data
+              ? "No outstanding balances in Khata records. See Customers for Tally balances."
+              : "No one owes money right now. Add a customer to start your khata."}
           </p>
         ) : (
           <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">

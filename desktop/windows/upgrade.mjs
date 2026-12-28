@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-export const release = "1.2";
+export const release = "1.3";
 export const proof = (secret, nonce) => createHmac("sha256", secret).update(nonce).digest("hex");
 
 // A second launch used to open the old UI regardless of which binary was running.
@@ -27,11 +27,15 @@ export async function existingInstance(os, origin, secret, request = fetch) {
     os.open(origin + "/#" + secret);
     return "opened";
   }
-  if (version) throw Error("different version");
+  if (version && version !== "1.2") throw Error("different version");
   const page = await (await get("/")).text();
   if (
     !page.includes("<title>Khata Connect</title>") ||
-    !(page.includes("Review details (up to 100 entries)") || page.includes("TALLYPRIME • v1.1"))
+    !(
+      page.includes("Review details (up to 100 entries)") ||
+      page.includes("TALLYPRIME • v1.1") ||
+      (version === "1.2" && page.includes("TALLYPRIME • v1.2"))
+    )
   )
     throw Error("not a supported legacy build");
   if (!os.confirmUpdate()) return "cancelled";
@@ -58,7 +62,7 @@ export async function existingInstance(os, origin, secret, request = fetch) {
     const paused = await action("pause");
     if (!paused.paused || paused.busy || paused.fault) throw Error("could not pause");
   }
-  if (await verify()) throw Error("instance changed");
+  if ((await verify()) !== version) throw Error("instance changed");
   const after = await action("status");
   if (
     after.busy !== false ||

@@ -51,7 +51,11 @@ function legacy(opt = {}) {
         headers: opt.version ? { "X-Khata-Release": opt.version } : {},
       });
     if (path === "/")
-      return new Response("<title>Khata Connect</title>Review details (up to 100 entries)");
+      return new Response(
+        opt.version === "1.2"
+          ? "<title>Khata Connect</title>TALLYPRIME • v1.2"
+          : "<title>Khata Connect</title>Review details (up to 100 entries)",
+      );
     assert.equal(path, "/api");
     assert.equal(init.headers.Origin, origin);
     assert.equal(init.headers["X-Khata"], secret);
@@ -137,4 +141,11 @@ test("two-way saved connections require separate confirmation before resuming", 
   assert.equal(writes.length, 0);
   await app.action({ action: "sync", confirmWrite: true });
   assert.equal(writes.length, 1);
+});
+
+test("v1.2 is recognised and upgraded without signing the shop out", async () => {
+  const old = legacy({ version: "1.2" });
+  assert.equal(await old.start(), "replace");
+  assert.equal(old.state.tokens.local, "test");
+  assert.equal(old.state.paused, true);
 });

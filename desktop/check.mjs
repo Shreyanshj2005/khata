@@ -602,3 +602,82 @@ test("diagnosis counts all 699 sales without exposing customer or bill identifie
   assert.match(summary, /No standard Receipt/);
   assert.doesNotMatch(summary, /INV|Ram/);
 });
+
+import { syncDebtors } from "./dues.mjs";
+import { readDueSnapshot } from "../src/lib/tally-due.ts";
+test("Tally due follows today’s closing balance even if the original bill predates the selected window", async () => {
+  const saved = [];
+  const db = {
+    customerLinks: async () => [],
+    importCustomers: async (rows) =>
+      rows.map((row) => ({ guid: row.guid, id: "C-" + row.guid, action: "link" })),
+    saveDues: async (detail) => saved.push(detail),
+  };
+  let raw = "-1,200.50";
+  const read = async (config, query) => {
+    assert.match(query, /ClosingBalance/);
+    assert.match(query, /SVTODATE TYPE="Date">20261228/);
+    assert.doesNotMatch(query, /SVFROMDATE/);
+    return parse(
+      wrap(`<LEDGER NAME="A"><GUID>L1</GUID><OPENINGBALANCE>-3000</OPENINGBALANCE><CLOSINGBALANCE TYPE="Amount">${raw}</CLOSINGBALANCE></LEDGER>
+   <LEDGER NAME="B"><GUID>L2</GUID><CLOSINGBALANCE>50.50 Cr</CLOSINGBALANCE></LEDGER>
+   <LEDGER NAME="C"><GUID>L3</GUID><CLOSINGBALANCE>0.00</CLOSINGBALANCE></LEDGER>
+   <LEDGER NAME="D"><GUID>L4</GUID><CLOSINGBALANCE TYPE="Amount"/></LEDGER>
+   <LEDGER NAME="E"><GUID>L5</GUID><CLOSINGBALANCE>2.501</CLOSINGBALANCE></LEDGER>`),
+    );
+  };
+  const input = { ...cfg, from: "2026-12-27", push: false };
+  const preview = await syncDebtors({ ...input, preview: true }, db, "2026-12-28", read);
+  assert.equal(saved.length, 0);
+  assert.match(preview.dues.summary, /1,200.50 due/);
+  for (const [amount, expected] of [
+    ["-1,200.50", 120050],
+    ["700.50 Dr", 70050],
+    ["700.50 Dr", 70050],
+    ["0.00", 0],
+    ["100.00", -10000],
+  ]) {
+    raw = amount;
+    await syncDebtors(input, db, "2026-12-28", read);
+    const parsed = readDueSnapshot(saved.at(-1), input.business);
+    assert.equal(parsed.balances.get("C-L1"), expected);
+    assert.equal(parsed.duePaise, Math.max(0, expected));
+    assert.equal(parsed.creditPaise, 5050 + Math.max(0, -expected));
+    assert.equal(parsed.balances.get("C-L3"), 0);
+    assert.equal(parsed.balances.get("C-L4"), null);
+    assert.equal(parsed.balances.get("C-L5"), null);
+    assert.equal(parsed.unavailable, 2);
+    assert(!saved.at(-1).includes("OPENINGBALANCE"));
+  }
+  assert.throws(() => readDueSnapshot(saved.at(-1), "wrong business"));
+});
+test("unmatched ledger and duplicate names cannot publish another customer's balance", async () => {
+  let saved;
+  const db = { customerLinks: async () => [], saveDues: async (d) => (saved = d) };
+  const read = async () =>
+    parse(
+      wrap(
+        '<LEDGER NAME="A"><GUID>1</GUID><CLOSINGBALANCE>-10</CLOSINGBALANCE></LEDGER><LEDGER NAME="a"><GUID>2</GUID><CLOSINGBALANCE>-50</CLOSINGBALANCE></LEDGER>',
+      ),
+    );
+  const result = await syncDebtors(cfg, db, "2026-12-28", read);
+  assert.equal(result.allowed.size, 0);
+  assert.equal(readDueSnapshot(saved, cfg.business).unlinked, 2);
+  assert.equal(readDueSnapshot(saved, cfg.business).balances.size, 0);
+  assert.match(result.dues.summary, /No verified/);
+});
+test("a failed snapshot write is visible and keeps verified ledger mappings for the voucher importer", async () => {
+  const input = () =>
+    parse(debtorXml.replace("</LEDGER>", "<CLOSINGBALANCE>-15.50</CLOSINGBALANCE></LEDGER>"));
+  const db = {
+    customerLinks: async () => [],
+    importCustomers: async () => [{ guid: "abc", id: "real", action: "link" }],
+    saveDues: async () => {
+      throw Error("timeout");
+    },
+  };
+  const result = await syncDebtors(cfg, db, "2026-12-28", input);
+  assert.equal(result.allowed.get("ram & co").id, "real");
+  assert.match(result.dues.title, /not saved/);
+  assert.match(result.issues[0], /Could not save/);
+});

@@ -1,3 +1,5 @@
+import { useTallyDues } from "@/lib/use-tally-dues";
+import { TallyAmount, TallyOverview } from "@/components/tally-dues";
 import { ArchiveCustomer } from "@/components/archive-customer";
 import { useArchives, isArchived } from "@/lib/customer-archive";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -46,6 +48,9 @@ export const Route = createFileRoute("/_app/customers")({
 function CustomersPage() {
   const business = useBusiness();
   const archives = useArchives(business.businessId);
+  const tally = useTallyDues();
+  const amount = (id: string | null) => tally.data?.balances.get(id ?? "");
+  const hasTallyBalance = (id: string | null) => !!amount(id);
   const { data: customers } = useSuspenseQuery({
     ...customersQueryOptions(business.businessId),
     refetchInterval: 60000,
@@ -54,11 +59,15 @@ function CustomersPage() {
 
   const [showArchive, setShowArchive] = useState(false);
   const archivedView = showArchive && !!archives.data;
-  const archivedCount = customers.filter((c) =>
-    isArchived(archives.data, c.customer_id, c.balance_due),
+  const archivedCount = customers.filter(
+    (c) =>
+      !hasTallyBalance(c.customer_id) && isArchived(archives.data, c.customer_id, c.balance_due),
   ).length;
   const filtered = customers.filter((customer) => {
-    if (isArchived(archives.data, customer.customer_id, customer.balance_due) !== archivedView)
+    if (
+      (!hasTallyBalance(customer.customer_id) &&
+        isArchived(archives.data, customer.customer_id, customer.balance_due)) !== archivedView
+    )
       return false;
     const needle = search.trim().toLowerCase();
     if (!needle) return true;
@@ -68,6 +77,12 @@ function CustomersPage() {
     );
   });
 
+  if (tally.data)
+    filtered.sort(
+      (a, b) =>
+        (amount(b.customer_id) ?? Math.round((b.balance_due ?? 0) * 100)) -
+        (amount(a.customer_id) ?? Math.round((a.balance_due ?? 0) * 100)),
+    );
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -80,6 +95,7 @@ function CustomersPage() {
         <AddCustomerDialog />
       </div>
 
+      <TallyOverview {...tally} />
       {archives.isError ? (
         <p role="alert" className="text-sm text-muted-foreground">
           {archives.error.message}{" "}
@@ -148,25 +164,34 @@ function CustomersPage() {
                     {customer.mobile || "No mobile number"}
                   </span>
                 </span>
-                <span
-                  className={
-                    (customer.balance_due ?? 0) > 0
-                      ? "shrink-0 text-sm font-semibold text-foreground"
-                      : "shrink-0 text-sm font-medium text-muted-foreground"
-                  }
-                >
-                  {formatMoney(customer.balance_due, business.currencyCode)}
-                </span>
+                {amount(customer.customer_id) !== undefined ? (
+                  <TallyAmount
+                    paise={amount(customer.customer_id) ?? null}
+                    khata={customer.balance_due}
+                  />
+                ) : (
+                  <span
+                    className={
+                      (customer.balance_due ?? 0) > 0
+                        ? "shrink-0 text-sm font-semibold text-foreground"
+                        : "shrink-0 text-sm font-medium text-muted-foreground"
+                    }
+                  >
+                    {formatMoney(customer.balance_due, business.currencyCode)}
+                  </span>
+                )}
               </Link>
-              {archives.data && customer.balance_due === 0 && (
-                <ArchiveCustomer
-                  archived={archivedView}
-                  compact
-                  id={customer.customer_id ?? ""}
-                  name={customer.name ?? ""}
-                  mobile={customer.mobile ?? ""}
-                />
-              )}
+              {archives.data &&
+                customer.balance_due === 0 &&
+                !hasTallyBalance(customer.customer_id) && (
+                  <ArchiveCustomer
+                    archived={archivedView}
+                    compact
+                    id={customer.customer_id ?? ""}
+                    name={customer.name ?? ""}
+                    mobile={customer.mobile ?? ""}
+                  />
+                )}
             </li>
           ))}
         </ul>

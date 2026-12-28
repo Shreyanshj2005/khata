@@ -41,9 +41,17 @@ npm run tally-install
 
 The Windows task KhataTallySync starts now and at subsequent logons. One connector per shop and one scheduled task per PC are supported. It polls again 60 seconds after each pass and processes up to 25 successful new voucher entries per pass, plus customer batches of up to 100 each. The first live connection binds the shop to its configured company. A preview does not register the PC. If the database is inaccessible, the last heartbeat ages out after three minutes.
 
+## Customer balances from Tally
+
+Deploy the web and desktop changes together. Existing setups 04 and 05 are sufficient. With customer import enabled, Khata Connect v1.3 reads ClosingBalance from each matched Sundry Debtor as of the current Indian date. This is the net balance including earlier history, independent of the voucher start date. A debit appears as Tally due, a credit appears as Tally advance and unreadable values are marked unavailable. Only INR is supported.
+
+In preview, search for a customer and compare the amount with their Tally ledger. After resuming, an owner or admin can see the latest reading in Customers and the customer profile. The dashboard shows linked dues and advances separately. The connector and open pages each check every minute. The latest successful reading can still be displayed when a PC is offline. Check the timestamp.
+
+The existing shop-scoped journal stores one replaceable JSON result under `snapshot:customer-dues:v1`. It uses customer IDs and signed integer paise. It contains no new billing or payment entries. Existing journal policies limit access to the owner and admins. The snapshot does not affect opening balances, Khata transaction reports, bill-level collection or WhatsApp reminder amounts. Reconcile differences before sending reminders. A bill held for review can prevent matching a receipt while the customer's Tally closing balance remains visible.
+
 ## Look up a missing receipt
 
-Use [Khata Connect for Windows](desktop/windows/BUILD.md) or the scheduled worker, one per shop. In v1.2 use **Preview sync** or **Check payments while paused**. Search **Payment check** by receipt number, reference or date. Include other voucher types to locate a Payment, Journal or custom voucher without posting it as customer money. The worker log shows receipts separately from sales.
+Use [Khata Connect for Windows](desktop/windows/BUILD.md) or the scheduled worker, one per shop. In v1.3 use **Preview sync** or **Check payments while paused**. Search **Payment check** by receipt number, reference or date. Include other voucher types to locate a Payment, Journal or custom voucher without posting it as customer money. The worker log shows receipts separately from sales.
 
 Open the newly extracted Windows application as the same Windows user. When a supported older connector is running, approve the update to pause that instance and switch to the new version. It checks the local instance and Windows process identity before closing it. A saved connection from the older release opens paused. Inspect the grouped reasons under **Sync diagnosis**. For import-only connections, edit the start date or cash and bank names while paused and preview again before resuming. Reconnecting is required to change two-way settings.
 

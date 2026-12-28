@@ -70,7 +70,7 @@ test("packaged connector searches past 699 sales and previews while paused", asy
     await until(() => !el("payments").hidden && !el("approve").hidden);
     assert.match(el("summary").textContent, /Sales read: 699/);
     assert.match(el("reasons").textContent, /699 × Sales without ledger lines/);
-    assert.match(window.document.querySelector("header").textContent, /v1.2/);
+    assert.match(window.document.querySelector("header").textContent, /v1.3/);
     assert.match(el("paymentStats").textContent, /Receipts read: 1.*Review: 1/);
     assert.match(el("paymentList").textContent, /Receipt R-7.*3689.*On Account/);
     el("query").value = "20/12/2025";
@@ -82,9 +82,13 @@ test("packaged connector searches past 699 sales and previews while paused", asy
     el("query").dispatchEvent(new window.Event("input"));
     assert.match(el("paymentList").textContent, /Payment PAY-9.*not imported/);
     for (const name of ["written", "imported"]) assert.equal(fs.existsSync(join(dir, name)), false);
+    assert.match(el("dueTitle").textContent, /preview/);
+    assert.match(el("dueRows").textContent, /Sample Customer.*1,250.50/);
+    assert(!fs.existsSync(join(dir, "dues.json")));
     el("automatic").checked = false;
     el("connect").click();
     await until(() => !el("live").hidden);
+    assert.equal(JSON.parse(fs.readFileSync(join(dir, "dues.json"), "utf8")).entries[0][1], 125050);
     el("pause").click();
     await until(() => !el("check").hidden);
     for (const name of ["written", "imported"]) fs.rmSync(join(dir, name), { force: true });

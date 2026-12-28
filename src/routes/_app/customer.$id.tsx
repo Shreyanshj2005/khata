@@ -1,3 +1,6 @@
+import { useTallyDues } from "@/lib/use-tally-dues";
+import { TallyAmount, LastRead } from "@/components/tally-dues";
+import { tallyDifference } from "@/lib/tally-due";
 import { ArchiveCustomer } from "@/components/archive-customer";
 import { useArchives, isArchived } from "@/lib/customer-archive";
 import { TallyContact } from "@/components/tally-contact";
@@ -60,6 +63,8 @@ function CustomerDetailPage() {
   const { id } = Route.useParams();
   const business = useBusiness();
   const archives = useArchives(business.businessId);
+  const tally = useTallyDues();
+  const paise = tally.data?.balances.get(id);
   const { data } = useSuspenseQuery({
     ...customerDetailQueryOptions(business.businessId, id),
     refetchInterval: 60000,
@@ -81,7 +86,7 @@ function CustomerDetailPage() {
 
   const customer = data.customer;
   const balance = customer.balance_due ?? 0;
-  const archived = isArchived(archives.data, id, customer.balance_due);
+  const archived = !paise && isArchived(archives.data, id, customer.balance_due);
 
   return (
     <div className="space-y-5">
@@ -102,22 +107,47 @@ function CustomerDetailPage() {
               {customer.whatsapp_number ? ` · WhatsApp ${customer.whatsapp_number}` : ""}
             </p>
           </div>
-          <div className="text-right">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Outstanding
-            </p>
-            <p
-              className={
-                balance > 0
-                  ? "text-2xl font-semibold text-foreground"
-                  : "text-2xl font-semibold text-primary"
-              }
-            >
-              {formatMoney(balance, business.currencyCode)}
-            </p>
-          </div>
+          {paise !== undefined ? (
+            <TallyAmount paise={paise} khata={customer.balance_due} large />
+          ) : (
+            <div className="text-right">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Outstanding
+              </p>
+              <p
+                className={
+                  balance > 0
+                    ? "text-2xl font-semibold text-foreground"
+                    : "text-2xl font-semibold text-primary"
+                }
+              >
+                {formatMoney(balance, business.currencyCode)}
+              </p>
+            </div>
+          )}
         </div>
-
+        {tally.failed && (
+          <p role="status" className="mt-3 text-sm">
+            Could not refresh Tally balances. Verify before sending reminders.
+          </p>
+        )}
+        {paise !== undefined && tally.data && (
+          <div className="mt-3 rounded-lg bg-muted p-3">
+            <LastRead data={tally.data} />
+            {paise === null ? (
+              <p className="text-sm">
+                Tally did not return a readable closing balance. Check the customer ledger.
+              </p>
+            ) : (
+              tallyDifference(paise, customer.balance_due) && (
+                <p className="text-sm">
+                  Tally and Khata differ. Check opening balances, bills and receipts before
+                  collecting. Payments and reminders below use Khata records.
+                </p>
+              )
+            )}
+          </div>
+        )}
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <MiniStat
             label="Total billed"
@@ -148,7 +178,7 @@ function CustomerDetailPage() {
             mobile={customer.mobile ?? ""}
             whatsapp={customer.whatsapp_number ?? ""}
           />
-          {archives.data && customer.balance_due === 0 && (
+          {archives.data && customer.balance_due === 0 && !paise && (
             <ArchiveCustomer
               archived={archived}
               key={id}

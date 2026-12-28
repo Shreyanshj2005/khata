@@ -38,7 +38,7 @@ export async function post(cfg, body) {
 }
 // Accept only unambiguous INR decimal amounts, including grouped digits.
 // Reject any non-zero fraction of a paisa or currency conversion expression.
-function money(raw) {
+export function moneyPaise(raw) {
   let value = String(raw ?? "").trim();
   // A formatted unsigned amount may have an explicit debit/credit suffix.
   const marked = /^([\d,.]+)\s+(Dr|Cr)\.?$/i.exec(value);
@@ -48,7 +48,10 @@ function money(raw) {
   const clean = value.replaceAll(",", "");
   const [whole, fraction = ""] = clean.split(".");
   const paise = Number(whole + fraction.padEnd(2, "0").slice(0, 2));
-  return Number.isSafeInteger(paise) && Math.abs(paise) < 2 ** 52 ? paise / 100 : NaN;
+  return Number.isSafeInteger(paise) && Math.abs(paise) < 2 ** 52 ? paise : NaN;
+}
+function money(raw) {
+  return moneyPaise(raw) / 100;
 }
 function voucherDate(raw, period) {
   const value = String(raw ?? "");

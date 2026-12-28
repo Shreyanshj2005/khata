@@ -14,7 +14,7 @@ import { createClient } from "@supabase/supabase-js";
 import { readVouchers, post } from "./tally.mjs";
 import { paymentReport } from "./report.mjs";
 import { storeFor } from "./store.mjs";
-import { debtors, debtorCollection, importLedgers } from "./ledgers.mjs";
+import { syncDebtors } from "./dues.mjs";
 import { sync } from "./sync.mjs";
 import process from "node:process";
 import { parseEnv } from "node:util";
@@ -115,16 +115,15 @@ do {
     await store.bind();
     bound = true;
     const to = today();
-    const { rows: remote } = await readVouchers(cfg, to);
     const ledgers =
-      cfg.pull && cfg.importCustomers !== false
-        ? await importLedgers(cfg, store, debtors(await post(cfg, debtorCollection(cfg))))
-        : null;
+      cfg.pull && cfg.importCustomers !== false ? await syncDebtors(cfg, store, to) : null;
+    const { rows: remote } = await readVouchers(cfg, to);
     const result = await sync(cfg, store, remote, (xml) => post(cfg, xml), ledgers?.allowed);
     if (ledgers) for (const k of ["issues", "plans", "done"]) result[k].unshift(...ledgers[k]);
     const payments = paymentReport(result.receipts, cfg.preview);
     const summary = `${ledgers ? ledgers.allowed.size + " linked customers · " : ""}${result.done.length} completed, ${result.plans.length} pending, ${result.issues.length} to review · ${payments.summary}`;
     log(summary);
+    if (ledgers) log(ledgers.dues.title + " · " + ledgers.dues.coverage);
     for (const line of payments.lines.slice(0, 100)) log(line);
     for (const s of [...result.issues, ...result.plans, ...result.done]
       .filter((x) => !x.startsWith("Import Receipt "))

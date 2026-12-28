@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { post, readVouchers, otherVouchers } from "../tally.mjs";
-import { debtors, debtorCollection, importLedgers } from "../ledgers.mjs";
+import { syncDebtors } from "../dues.mjs";
 import { paymentReport, diagnosis } from "../report.mjs";
 import { storeFor } from "../store.mjs";
 import { sync } from "../sync.mjs";
@@ -80,14 +80,9 @@ export function backend(storage) {
         await store.bind();
         bound = true;
         const to = today();
+        const ledgers = await syncDebtors(cfg, store, to);
         const { doc, rows: vouchers } = await readVouchers(cfg, to);
         const period = { from: cfg.from, to };
-
-        const ledgers = await importLedgers(
-          cfg,
-          store,
-          debtors(await post(cfg, debtorCollection(cfg))),
-        );
         const result = await sync(cfg, store, vouchers, (xml) => post(cfg, xml), ledgers.allowed);
         const issues = [...ledgers.issues, ...result.issues],
           list = cfg.preview ? "plans" : "done";
@@ -119,10 +114,11 @@ export function backend(storage) {
           vouchers.filter((v) => v.type === "Sales").length;
         await store.heartbeat(
           issues.length ? "review" : "online",
-          summary + " · " + payments.summary,
+          summary + " · " + payments.summary + " · " + ledgers.dues.coverage,
         );
         return {
           summary,
+          dues: ledgers.dues,
           diagnosis: diagnosis(result, ledgers, vouchers),
           payments,
           lines: [...issues, ...ledgers[list], ...result[list]]

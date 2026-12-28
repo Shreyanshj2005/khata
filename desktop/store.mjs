@@ -1,3 +1,4 @@
+import { duesKey, duesSignature, readDueSnapshot } from "../src/lib/tally-due.ts";
 async function data(query) {
   const r = await query;
   if (r.error) throw Error(r.error.message);
@@ -90,6 +91,48 @@ export function storeFor(db, cfg) {
         })),
         journal,
       };
+    },
+    async saveDues(detail, checkedAt) {
+      if (cfg.preview) throw Error("Preview must not publish balances");
+      const snapshot = readDueSnapshot(detail, business_id);
+      if (snapshot.company !== cfg.company || checkedAt !== snapshot.checkedAt)
+        throw Error("Tally balance scope mismatch");
+      // Reserved key outside the in:/out: voucher namespace. Replace the
+      // whole observation in one write. Never append balances to the ledger.
+      const current = () =>
+        journal()
+          .select("updated_at,signature")
+          .eq("business_id", business_id)
+          .eq("doc_key", duesKey)
+          .maybeSingle();
+      let prior = await data(current());
+      const values = { state: "done", detail, updated_at: checkedAt };
+      if (!prior) {
+        const { error } = await journal().insert({
+          business_id,
+          doc_key: duesKey,
+          signature: duesSignature,
+          ...values,
+        });
+        if (!error) return;
+        if (error.code !== "23505") throw Error(error.message);
+        prior = await data(current());
+      }
+      if (
+        prior?.signature !== duesSignature ||
+        Date.parse(prior.updated_at) > Date.parse(checkedAt)
+      )
+        throw Error("Different or newer Tally balances already saved");
+      await data(
+        journal()
+          .update(values)
+          .eq("business_id", business_id)
+          .eq("doc_key", duesKey)
+          .eq("signature", duesSignature)
+          .eq("updated_at", prior.updated_at)
+          .select("doc_key")
+          .single(),
+      );
     },
     async reserve(doc_key, signature) {
       const { error } = await journal().insert({

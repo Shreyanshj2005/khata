@@ -144,16 +144,42 @@
       overflow: auto;
       white-space: pre-wrap;
     }
+    #dues h2,
     #payments h2 {
       font-size: 18px;
       margin: 0 0 6px;
     }
+    #dues,
     #payments {
       margin-top: 16px;
       padding: 14px;
       border: 1px solid #bad7cc;
       border-radius: 12px;
       font-size: 14px;
+    }
+    #dues {
+      background: #f3faf7;
+    }
+    #dueRows {
+      max-height: 200px;
+      overflow: auto;
+    }
+    #dueRows div {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      border-top: 1px solid #d2e4dc;
+      padding: 8px 0;
+      overflow-wrap: anywhere;
+    }
+    #dueRows strong {
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    #dueStats {
+      font-weight: 600;
+      color: #11583d;
     }
     #paymentList {
       max-height: 260px;
@@ -197,7 +223,7 @@
   <main>
     <header>
       <img alt="" src="data:image/png;base64,LOGO_DATA" />Khata Connect<small
-        >TALLYPRIME • v1.2</small
+        >TALLYPRIME • v1.3</small
       >
     </header>
     <article>
@@ -239,7 +265,7 @@
       <section id="results" hidden>
         <div id="info"></div>
         <div id="upgrade" class="panel" hidden>
-          v1.2 • Sync paused for review. Check the company, dates and ledgers. No payment will be
+          v1.3 • Sync paused for review. Check the company, dates and ledgers. No payment will be
           saved until you resume.
         </div>
         <section id="adjust" hidden>
@@ -254,6 +280,16 @@
         <button id="check" class="light" hidden>Check payments while paused</button>
         <div class="panel" id="summary"></div>
         <div id="reasons" class="panel warning" hidden></div>
+        <section id="dues" hidden>
+          <h2 id="dueTitle">Customer dues</h2>
+          <div id="dueStats"></div>
+          <small id="dueCoverage"></small>
+          <label for="dueQuery">Find a customer in Tally</label>
+          <input type="search" id="dueQuery" placeholder="Customer name" autocomplete="off" />
+          <div id="dueRows"></div>
+          <button id="dueMore" class="light" type="button" hidden>Show more customers</button>
+          <small>Closing balances include earlier bills. Do not add them to Khata totals.</small>
+        </section>
         <section id="payments" hidden>
           <h2>Payment check</h2>
           <div id="paymentStats"></div>
@@ -324,6 +360,35 @@
       limit = 30,
       lastCheck = "",
       editing = false;
+    let dueLines = [],
+      dueLimit = 20;
+    function searchDues() {
+      const q = val("dueQuery").trim().toLowerCase();
+      const matched = dueLines.filter((item) => item.name.toLowerCase().includes(q));
+      const group = el("dueRows");
+      group.replaceChildren(
+        ...matched.slice(0, dueLimit).map((item) => {
+          const row = document.createElement("div"),
+            name = document.createElement("span"),
+            amount = document.createElement("strong");
+          name.textContent = item.name;
+          amount.textContent = item.label;
+          row.append(name, amount);
+          return row;
+        }),
+      );
+      if (!matched.length) group.textContent = q ? "No matching ledger" : "No matched customers";
+      show("dueMore", matched.length > dueLimit);
+    }
+    el("dueQuery").oninput = () => {
+      dueLimit = 20;
+      el("dueRows").scrollTop = 0;
+      searchDues();
+    };
+    el("dueMore").onclick = () => {
+      dueLimit += 20;
+      searchDues();
+    };
     function searchPayments() {
       const q = val("query")
         .trim()
@@ -456,6 +521,18 @@
         el("summary").classList.toggle("warning", !!r?.issues);
         show("reasons", !!r?.diagnosis);
         put("reasons", r?.diagnosis || "");
+        show("dues", !!r?.dues);
+        if (r?.dues && r.time !== lastCheck) {
+          dueLines = r.dues.lines;
+          if (action === "preview" || action === "initial") {
+            el("dueQuery").value = "";
+            dueLimit = 20;
+          }
+          put("dueTitle", r.dues.title);
+          put("dueStats", r.dues.summary);
+          put("dueCoverage", r.dues.coverage + " · As of " + r.dues.asOf);
+          searchDues();
+        }
         show("payments", !!r?.payments);
         show("check", !!s.cfg && s.paused);
         if (r?.payments && r.time !== lastCheck) {
