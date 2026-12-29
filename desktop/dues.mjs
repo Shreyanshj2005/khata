@@ -70,8 +70,16 @@ export async function syncDebtors(cfg, store, asOf, send = post) {
     );
   if (!rows.length)
     result.issues.push("No Sundry Debtor ledgers returned. Check the company and group.");
+  // A successful empty response is possible while Tally is reloading.
+  // Never replace the last useful observation with an unreadable export.
+  // A parsed zero is an available balance, including a fully settled shop.
+  const usable = available > 0 || !!history?.rows.length;
   let saved = false;
-  if (!cfg.preview) {
+  if (!usable && !cfg.preview)
+    result.issues.unshift(
+      "No verified balances or receipts. Previous web results kept. Check the company and last sync time.",
+    );
+  if (!cfg.preview && usable) {
     if (entries.some(([id]) => id.startsWith("preview:"))) throw Error("Invalid live mapping");
     try {
       await store.saveDues(detail, checkedAt);
@@ -101,7 +109,9 @@ export async function syncDebtors(cfg, store, asOf, send = post) {
       ? "Tally due preview"
       : saved
         ? "Tally balances saved"
-        : "Tally balances not saved",
+        : usable
+          ? "Tally balances not saved"
+          : "No usable data · previous web results kept",
     summary: available
       ? [
           summary.owing + " with dues",

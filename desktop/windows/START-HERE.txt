@@ -1,4 +1,4 @@
-KHATA CONNECT v1.4   |   Windows x64   |   TallyPrime
+KHATA CONNECT v1.4.1   |   Windows x64   |   TallyPrime
 
 CHECK CUSTOMER PAYMENTS AND BALANCES
 
@@ -24,6 +24,15 @@ A Tally due shows the remaining amount to collect. Tally advance means
 a credit in favour of the customer. Check the time of the last sync.
 If amounts differ, compare the records before sending a reminder.
 
+IF A CHECK FAILS
+
+Keep the same company open and check the internet. While connected and
+unpaused the next automatic check runs after the current one finishes.
+If no usable customer data comes back, the previous web result is kept.
+Check the last successful time before relying on it. A real zero balance
+is saved as zero. Do not re-enter a receipt to fix a connection error.
+If vouchers are queued, keep the PC awake while the batches finish.
+
 UPDATE AN EXISTING SHOP
 
 1. Keep the correct Tally company open. In the old Khata Connect, choose
@@ -33,7 +42,7 @@ UPDATE AN EXISTING SHOP
    If the old connector is detected, choose Yes to update. The update checks
    the running connector, confirms it is idle, and closes only that connector.
    Your saved login and shop are kept. If you had automatic startup, the
-   installed copy is updated. Look for v1.4 in the NEW browser tab.
+   installed copy is updated. Look for v1.4.1 in the NEW browser tab.
 3. The new version opens a paused preview for the existing connection.
    Review the shop, company and starting date. Include both the sale date
    and the receipt date for any bill missing from Khata.
@@ -89,7 +98,7 @@ FRESH SETUP
 You may close the browser tab. The app checks every minute while the PC is awake
 and signed in. Reopen Khata Connect for status, pause, resume or disconnect.
 Disconnect removes the saved session and shortcuts. Existing records remain.
-To change shops, disconnect and run v1.4 again. For dates or bank mapping, pause first.
+To change shops, disconnect and run v1.4.1 again. For dates or bank mapping, pause first.
 The installed copy stays in %LOCALAPPDATA%\KhataConnect after disconnect.
 
 Supported records include Sundry Debtors, eligible credit sales and receipts

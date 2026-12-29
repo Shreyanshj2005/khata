@@ -662,8 +662,9 @@ test("unmatched ledger and duplicate names cannot publish another customer's bal
     );
   const result = await syncDebtors(cfg, db, "2026-12-28", read);
   assert.equal(result.allowed.size, 0);
-  assert.equal(readDueSnapshot(saved, cfg.business).unlinked, 2);
-  assert.equal(readDueSnapshot(saved, cfg.business).balances.size, 0);
+  assert.equal(saved, undefined);
+  assert.match(result.dues.title, /previous web results kept/);
+  assert.equal(result.dues.coverage, "0 of 2 debtor balances available");
   assert.match(result.dues.summary, /No verified/);
 });
 test("a failed snapshot write is visible and keeps verified ledger mappings for the voucher importer", async () => {
@@ -895,4 +896,103 @@ test("unverified receipt amounts are flagged instead of displaying zero in previ
   );
   assert.match(result.dues.paid, /Paid unverified/);
   assert.equal(result.dues.lines[0].paid, "Paid unavailable");
+});
+
+import { cloudFetch } from "./store.mjs";
+
+test("a blank debtor export and an unreadable response cannot erase balances, real zeros still settle", async () => {
+  const writes = [];
+  const db = {
+    customerLinks: async () => [],
+    importCustomers: async () => [{ guid: "abc", id: "A", action: "link" }],
+    saveDues: async (s) => writes.push(readDueSnapshot(s, cfg.business)),
+  };
+  for (const value of ["-227.50", null, "bad-data", "0"]) {
+    const r = await syncDebtors(
+      { ...cfg, booksFrom: payWindow.from },
+      db,
+      payWindow.to,
+      async (_cfg, xml) => {
+        if (!xml.includes("KhataDebtors")) return parse(wrap(""));
+        return parse(
+          value === null
+            ? wrap("")
+            : debtorXml.replace(
+                "</LEDGER>",
+                "<CLOSINGBALANCE>" + value + "</CLOSINGBALANCE></LEDGER>",
+              ),
+        );
+      },
+    );
+    if (value === null || value === "bad-data") {
+      assert.match(r.dues.title, /previous web results kept/);
+      assert.equal(writes.length, 1);
+    }
+  }
+  assert.deepEqual(
+    writes.map((s) => s.balances.get("A")),
+    [22750, 0],
+  );
+});
+
+test("a stalled cloud response can be cancelled after headers without retrying a write", async () => {
+  let calls = 0;
+  const server = createServer((_req, res) => {
+    calls++;
+    res.writeHead(200);
+    res.write("unfinished");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const url = "http://127.0.0.1:" + server.address().port;
+    const response = await cloudFetch(url, { method: "POST" }, 500);
+    await assert.rejects(response.text(), /abort|timeout/i);
+    const abort = new AbortController();
+    abort.abort();
+    await assert.rejects(cloudFetch(url, { signal: abort.signal }), /abort/i);
+    assert.equal(calls, 1);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("a lost acknowledgement after saving an incoming payment reconciles without posting twice", async () => {
+  const db = fake(true);
+  const original = db.inbound;
+  let attempts = 0;
+  db.inbound = async (...args) => {
+    await original(...args);
+    if (args[0].type === "Receipt") {
+      attempts++;
+      throw Error("network lost after save");
+    }
+    return "new";
+  };
+  const input = [remote(undefined, true), remote(p, true)];
+  for (let i = 0; i < 4; i++)
+    await sync({ ...cfg, push: false }, db, input, async () => assert.fail());
+  assert.equal(attempts, 1);
+  assert.equal(db.state.payments.length, 1);
+  assert.equal(db.state.journal.find((j) => j.doc_key.includes("Receipt")).state, "done");
+});
+
+test("699 eligible incoming sales drain in batches without duplicates on repeated checks", async () => {
+  const db = fake(true);
+  const base = remote(undefined, true);
+  const sales = Array.from({ length: 699 }, (_, i) => ({
+    ...base,
+    number: "B" + i,
+    ref: "B" + i,
+    guid: "sale" + i,
+  }));
+  const input = { ...cfg, push: false };
+  const run = () => sync(input, db, sales, async () => assert.fail());
+  const first = await run();
+  assert.equal(first.done.length, 25);
+  assert.equal(first.plans.length, 674);
+  for (let i = 1; i < 28; i++) await run();
+  assert.equal((await run()).done.length, 0);
+  assert.equal(db.state.bills.length, 699);
+  assert.equal(new Set(db.state.bills.map((row) => row.request_key)).size, 699);
 });

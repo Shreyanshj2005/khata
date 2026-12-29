@@ -1,4 +1,11 @@
 import { duesKey, duesSignature, readDueSnapshot } from "../src/lib/tally-due.ts";
+// Release the sync loop if the network stalls, even after response headers.
+// Respect upstream cancellation. Never replay a write in this transport.
+export function cloudFetch(input, init = {}, timeout = 45000) {
+  const signal = init.signal ?? input?.signal;
+  const deadline = AbortSignal.timeout(timeout);
+  return fetch(input, { ...init, signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
+}
 async function data(query) {
   const r = await query;
   if (r.error) throw Error(r.error.message);

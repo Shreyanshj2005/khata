@@ -231,7 +231,7 @@
   <main>
     <header>
       <img alt="" src="data:image/png;base64,LOGO_DATA" />Khata Connect<small
-        >TALLYPRIME • v1.4</small
+        >TALLYPRIME • v1.4.1</small
       >
     </header>
     <article>
@@ -273,7 +273,7 @@
       <section id="results" hidden>
         <div id="info"></div>
         <div id="upgrade" class="panel" hidden>
-          v1.4 • Sync paused for review. Check the company, dates and ledgers. No payment will be
+          v1.4.1 • Sync paused for review. Check the company, dates and ledgers. No payment will be
           saved until you resume.
         </div>
         <section id="adjust" hidden>
@@ -531,13 +531,14 @@
         show("reasons", !!r?.diagnosis);
         put("reasons", r?.diagnosis || "");
         show("dues", !!r?.dues);
+        if (r?.dues)
+          put("dueTitle", s.fault ? "Previous check · verify the last sync time" : r.dues.title);
         if (r?.dues && r.time !== lastCheck) {
           dueLines = r.dues.lines;
           if (action === "preview" || action === "initial") {
             el("dueQuery").value = "";
             dueLimit = 20;
           }
-          put("dueTitle", r.dues.title);
           put("paidStats", r.dues.paid);
           put("dueStats", r.dues.summary);
           put("dueCoverage", r.dues.coverage + " · As of " + r.dues.asOf);
@@ -568,7 +569,9 @@
           "note",
           s.paused
             ? "Resume when you are ready."
-            : "Checks every minute. You can close this tab. " +
+            : (s.fault
+                ? "Check Tally and internet. Automatic checks will continue. "
+                : "Checks every minute. You can close this tab. ") +
                 (s.automatic
                   ? "Starts at Windows sign-in."
                   : "Reopen the app after restarting Windows."),

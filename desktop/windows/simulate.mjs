@@ -26,7 +26,9 @@ globalThis.fetch = async (req, opts = {}) => {
         id +
         "</GUID><BOOKSFROM>20250401</BOOKSFROM></COMPANY>"
       : opts.body.includes("KhataDebtors")
-        ? '<LEDGER NAME="Sample Customer"><GUID>TEST01</GUID><CLOSINGBALANCE TYPE="Amount">-1250.50</CLOSINGBALANCE></LEDGER>'
+        ? fs.existsSync(join(dir, "empty-debtors"))
+          ? ""
+          : '<LEDGER NAME="Sample Customer"><GUID>TEST01</GUID><CLOSINGBALANCE TYPE="Amount">-1250.50</CLOSINGBALANCE></LEDGER>'
         : fs.existsSync(join(dir, "vouchers.xml"))
           ? fs.readFileSync(join(dir, "vouchers.xml"), "utf8")
           : "";

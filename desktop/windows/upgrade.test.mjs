@@ -52,7 +52,7 @@ function legacy(opt = {}) {
       });
     if (path === "/")
       return new Response(
-        ["1.2", "1.3"].includes(opt.version)
+        ["1.2", "1.3", "1.4"].includes(opt.version)
           ? "<title>Khata Connect</title>TALLYPRIME • v" + opt.version
           : "<title>Khata Connect</title>Review details (up to 100 entries)",
       );
@@ -155,4 +155,41 @@ test("v1.3 balance users can upgrade to the paid history preview", async () => {
   assert.equal(await old.start(), "replace");
   assert.equal(old.state.tokens.local, "test");
   assert.equal(old.state.paused, true);
+});
+
+test("v1.4 can upgrade without signing the shop out", async () => {
+  const old = legacy({ version: "1.4" });
+  assert.equal(await old.start(), "replace");
+  assert.equal(old.state.tokens.local, "test");
+  assert.equal(old.state.paused, true);
+});
+
+test("scheduled retries recover from disconnection and never overlap a running check", async () => {
+  const env = legacy();
+  env.state.release = release;
+  let runs = 0,
+    finish;
+  const app = wizard(env.os, () => ({
+    run: async () => {
+      runs++;
+      if (runs === 1) throw Error("Tally offline");
+      if (runs === 2) throw Error("Internet offline");
+      return await new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  }));
+  await app.tick();
+  assert.match(app.view().fault, /Tally offline/);
+  await app.tick();
+  assert.match(app.view().fault, /Internet offline/);
+  const complete = app.tick();
+  await app.tick();
+  await assert.rejects(app.action({ action: "sync" }), /in progress/);
+  assert.equal(runs, 3);
+  finish({ summary: "recovered" });
+  await complete;
+  assert.equal(app.view().fault, "");
+  assert.equal(app.view().report.summary, "recovered");
+  assert.equal(app.view().busy, false);
 });

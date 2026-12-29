@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
 import { readVouchers, post } from "./tally.mjs";
 import { paymentReport } from "./report.mjs";
-import { storeFor } from "./store.mjs";
+import { cloudFetch, storeFor } from "./store.mjs";
 import { syncDebtors } from "./dues.mjs";
 import { sync } from "./sync.mjs";
 import process from "node:process";
@@ -66,6 +66,7 @@ function protect(input, decode) {
 const storageKey = "khata-desktop";
 let cached;
 const db = createClient(url, key, {
+  global: { fetch: cloudFetch },
   auth: {
     storageKey,
     autoRefreshToken: false,

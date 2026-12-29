@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { post, readVouchers, otherVouchers } from "../tally.mjs";
 import { syncDebtors } from "../dues.mjs";
 import { paymentReport, diagnosis } from "../report.mjs";
-import { storeFor } from "../store.mjs";
+import { cloudFetch, storeFor } from "../store.mjs";
 import { sync } from "../sync.mjs";
 export const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 import { companyRequest, booksDate } from "../paid.mjs";
@@ -35,6 +35,7 @@ export async function companies(port) {
 }
 export function backend(storage) {
   const db = createClient(PUBLIC_URL, PUBLIC_KEY, {
+    global: { fetch: cloudFetch },
     auth: {
       storage,
       storageKey: "khata-connect",
@@ -116,7 +117,10 @@ export function backend(storage) {
           "\nLinked debtors: " +
           ledgers.allowed.size +
           " · Sales read: " +
-          vouchers.filter((v) => v.type === "Sales").length;
+          vouchers.filter((v) => v.type === "Sales").length +
+          (!cfg.preview && result.plans.length
+            ? "\nQueued vouchers: " + result.plans.length + " · Keep Tally open for the next batch."
+            : "");
         await store.heartbeat(
           issues.length ? "review" : "online",
           summary + " · " + payments.summary + " · " + ledgers.dues.coverage,
