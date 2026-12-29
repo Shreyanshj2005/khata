@@ -679,5 +679,220 @@ test("a failed snapshot write is visible and keeps verified ledger mappings for 
   const result = await syncDebtors(cfg, db, "2026-12-28", input);
   assert.equal(result.allowed.get("ram & co").id, "real");
   assert.match(result.dues.title, /not saved/);
-  assert.match(result.issues[0], /Could not save/);
+  assert.match(result.issues.join(" "), /Could not save/);
+});
+
+import { booksDate, readPaid, receiptHistory } from "./paid.mjs";
+import { paidFor } from "../src/lib/tally-due.ts";
+const payWindow = { from: "2025-04-01", to: "2026-12-28", limited: false };
+const people = new Map([
+  ["ram & co", { id: "A" }],
+  ["sita", { id: "B" }],
+]);
+const sources = new Set(["cash", "bank"]);
+const leg = (LEDGERNAME, AMOUNT) => ({ LEDGERNAME, AMOUNT });
+function oldReceipt(guid, amount, fields = {}) {
+  return {
+    GUID: guid,
+    VOUCHERTYPENAME: "Receipt",
+    VOUCHERNUMBER: "R" + guid,
+    DATE: "20250506",
+    "ALLLEDGERENTRIES.LIST": [leg("Cash", String(-amount)), leg("Ram & Co", String(amount))],
+    ...fields,
+  };
+}
+test("history starts at company books, counts On Account, split allocations and bank receipts exactly once", async () => {
+  assert.equal(booksDate({ BOOKSFROM: "1-Apr-25" }, payWindow.to), payWindow.from);
+  const split = oldReceipt("1", 500);
+  split["ALLLEDGERENTRIES.LIST"][1]["BILLALLOCATIONS.LIST"] = [
+    { BILLTYPE: "Agst Ref", AMOUNT: "300" },
+    { BILLTYPE: "Agst Ref", AMOUNT: "200" },
+  ];
+  const onAccount = oldReceipt("2", 400);
+  onAccount["ALLLEDGERENTRIES.LIST"][1]["BILLALLOCATIONS.LIST"] = [
+    { BILLTYPE: "On Account", AMOUNT: "400" },
+  ];
+  const multi = oldReceipt("3", 800, {
+    VOUCHERTYPENAME: "UPI receipt",
+    KHATARECEIPT: "Yes",
+    "ALLLEDGERENTRIES.LIST": [
+      leg("Bank", "-800"),
+      leg("Sita", "500"),
+      leg("Ram & Co", "200"),
+      leg("Ram & Co", "100"),
+    ],
+  });
+  const result = receiptHistory(
+    [split, structuredClone(split), onAccount, multi],
+    people,
+    sources,
+    payWindow,
+  );
+  assert.equal(result.held, 0);
+  assert.equal(result.rows.length, 4);
+  assert.equal(
+    result.rows.filter((r) => r[0] === "A").reduce((n, r) => n + r[3], 0),
+    120000,
+  );
+  assert.equal(result.rows.find((r) => r[0] === "B")[3], 50000);
+});
+test("payments out, reversals, cancelled vouchers and invalid or conflicting allocations cannot inflate paid", () => {
+  const ignored = [
+    { VOUCHERTYPENAME: "Payment" },
+    { VOUCHERTYPENAME: "Sales" },
+    { VOUCHERTYPENAME: "Journal" },
+    { DATE: "20250401", ISDELETED: "Yes" },
+    { ISCANCELLED: "Yes" },
+    { ISOPTIONAL: "Yes" },
+    { DATE: "20250331" },
+    { DATE: "20261229" },
+  ];
+  const input = ignored.map((fields, i) => oldReceipt("ignored" + i, 900, fields));
+  input.push(
+    oldReceipt("x", 500),
+    oldReceipt("x", 700),
+    oldReceipt("", 200),
+    oldReceipt("m", 20, { "ALLLEDGERENTRIES.LIST": [leg("Cash", "-10"), leg("Ram & Co", "12")] }),
+    oldReceipt("cr", 20, {
+      "ALLLEDGERENTRIES.LIST": [leg("Discount", "-20"), leg("Ram & Co", "20")],
+    }),
+    oldReceipt("d", 20, { PARTYLEDGERNAME: "Other" }),
+  );
+  const h = receiptHistory(input, people, sources, payWindow);
+  assert.deepEqual(h.rows, []);
+  assert.equal(h.held, 5);
+});
+test("history reads only the intended company, resolves bank subgroups and scopes fallback periods", async () => {
+  const before = oldReceipt("1", 300, {
+    "ALLLEDGERENTRIES.LIST": [leg("HDFC UPI", "-300.50"), leg("Ram & Co", "300.50")],
+  });
+  const read = async (c, xml) => {
+    assert.match(xml, /<TALLYREQUEST>Export/);
+    if (xml.includes("KhataCompanies"))
+      return parse(
+        wrap('<COMPANY NAME="Shop &amp; Sons"><BOOKSFROM>20250401</BOOKSFROM></COMPANY>'),
+      );
+    assert.match(xml, /Shop &amp; Sons/);
+    if (xml.includes("KhataGroupBank")) return parse(wrap('<LEDGER NAME="HDFC UPI"/>'));
+    assert.match(xml, /20250401/);
+    return {
+      ENVELOPE: { HEADER: { STATUS: "1" }, BODY: { DATA: { COLLECTION: { VOUCHER: before } } } },
+    };
+  };
+  const result = await readPaid({ ...cfg, from: "2026-12-27" }, people, payWindow.to, read);
+  assert.equal(result.limited, false);
+  assert.equal(result.from, "2025-04-01");
+  assert.equal(result.rows[0][3], 30050);
+  const filtered = await readPaid({ ...cfg, booksFrom: null }, people, payWindow.to, async () =>
+    parse(wrap("")),
+  );
+  assert.equal(filtered.limited, true);
+  assert.equal(filtered.from, cfg.from);
+});
+test("older payment history and current due are replaced together and never posted or added together", async () => {
+  let last;
+  const db = {
+    customerLinks: async () => [],
+    importCustomers: async () => [{ guid: "abc", id: "A", action: "link" }],
+    saveDues: async (detail) => {
+      last = detail;
+    },
+  };
+  let paid = 500,
+    due = 700;
+  const send = async (c, xml) => {
+    if (xml.includes("KhataDebtors"))
+      return parse(
+        debtorXml.replace("</LEDGER>", "<CLOSINGBALANCE>-" + due + "</CLOSINGBALANCE></LEDGER>"),
+      );
+    if (paid === null) throw Error("offline");
+    return {
+      ENVELOPE: {
+        HEADER: { STATUS: "1" },
+        BODY: { DATA: { COLLECTION: { VOUCHER: [oldReceipt("one", paid)] } } },
+      },
+    };
+  };
+  for (const pair of [
+    [500, 700],
+    [500, 700],
+    [900, 300],
+    [1200, 0],
+    [null, 0],
+  ]) {
+    [paid, due] = pair;
+    await syncDebtors({ ...cfg, booksFrom: payWindow.from }, db, payWindow.to, send);
+    const snap = readDueSnapshot(last, cfg.business);
+    assert.equal(snap.balances.get("A"), due * 100);
+    assert.equal(paidFor(snap, "A"), paid === null ? null : paid * 100);
+    if (paid !== null) assert.equal(snap.history.customers.get("A").receipts.length, 1);
+  }
+});
+test("empty receipt exports are checked, wrong collections never confirm a zero", async () => {
+  const settings = { ...cfg, booksFrom: payWindow.from };
+  await assert.rejects(
+    readPaid(settings, people, payWindow.to, async () => parse(debtorXml)),
+    /Unexpected Tally collection/,
+  );
+  const history = await readPaid(settings, people, payWindow.to, async (_c, xml) => {
+    if (xml.includes("KhataPaidHistory")) return parse(wrap(""));
+    assert.match(xml, /KhataVouchers/);
+    return parse(
+      wrap(`<VOUCHER VCHTYPE="Receipt"><DATE>20250507</DATE><GUID>rcpt</GUID>
+      <ALLLEDGERENTRIES.LIST><LEDGERNAME>Cash</LEDGERNAME><AMOUNT>-250</AMOUNT></ALLLEDGERENTRIES.LIST>
+      <ALLLEDGERENTRIES.LIST><LEDGERNAME>Ram &amp; Co</LEDGERNAME><AMOUNT>250</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>`),
+    );
+  });
+  assert.deepEqual(history.rows, [["A", "2025-05-07", "", 25000]]);
+});
+test("alternate ledger lines must match the original receipt identity", async () => {
+  const original = oldReceipt("1", 24);
+  delete original["ALLLEDGERENTRIES.LIST"];
+  for (const same of [true, false]) {
+    const details = {
+      ...original,
+      VOUCHERNUMBER: same ? "R1" : "other",
+      "LEDGERENTRIES.LIST": [leg("Cash", "-24"), leg("Ram & Co", "24")],
+    };
+    const read = async (_c, xml) => ({
+      ENVELOPE: {
+        HEADER: { STATUS: "1" },
+        BODY: {
+          DATA: {
+            COLLECTION: { VOUCHER: xml.includes("AllLedgerEntries") ? original : details },
+          },
+        },
+      },
+    });
+    const h = await readPaid({ ...cfg, booksFrom: payWindow.from }, people, payWindow.to, read);
+    assert.equal(h.held, same ? 0 : 1);
+    assert.equal(h.rows.length, same ? 1 : 0);
+  }
+});
+test("unverified receipt amounts are flagged instead of displaying zero in preview", async () => {
+  const db = {
+    customerLinks: async () => [],
+    importCustomers: async () => [{ guid: "abc", id: "A", action: "link" }],
+  };
+  const read = async (_c, xml) =>
+    xml.includes("KhataDebtors")
+      ? parse(debtorXml)
+      : {
+          ENVELOPE: {
+            HEADER: { STATUS: "1" },
+            BODY: {
+              DATA: {
+                COLLECTION: { VOUCHER: oldReceipt("", 500) },
+              },
+            },
+          },
+        };
+  const result = await syncDebtors(
+    { ...cfg, booksFrom: payWindow.from, preview: true },
+    db,
+    payWindow.to,
+    read,
+  );
+  assert.match(result.dues.paid, /Paid unverified/);
+  assert.equal(result.dues.lines[0].paid, "Paid unavailable");
 });

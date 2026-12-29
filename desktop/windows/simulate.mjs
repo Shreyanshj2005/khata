@@ -22,7 +22,9 @@ globalThis.fetch = async (req, opts = {}) => {
   if (u.hostname === "127.0.0.1") {
     const id = fs.readFileSync(join(dir, "ready"), "utf8");
     const body = opts.body.includes("KhataCompanies")
-      ? '<COMPANY NAME="Gupta Retail"><GUID>' + id + "</GUID></COMPANY>"
+      ? '<COMPANY NAME="Gupta Retail"><GUID>' +
+        id +
+        "</GUID><BOOKSFROM>20250401</BOOKSFROM></COMPANY>"
       : opts.body.includes("KhataDebtors")
         ? '<LEDGER NAME="Sample Customer"><GUID>TEST01</GUID><CLOSINGBALANCE TYPE="Amount">-1250.50</CLOSINGBALANCE></LEDGER>'
         : fs.existsSync(join(dir, "vouchers.xml"))

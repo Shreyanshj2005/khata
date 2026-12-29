@@ -177,6 +177,14 @@
       flex-shrink: 0;
       font-variant-numeric: tabular-nums;
     }
+    #dueRows strong {
+      white-space: pre-line;
+      text-align: right;
+    }
+    #paidStats {
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
     #dueStats {
       font-weight: 600;
       color: #11583d;
@@ -223,7 +231,7 @@
   <main>
     <header>
       <img alt="" src="data:image/png;base64,LOGO_DATA" />Khata Connect<small
-        >TALLYPRIME • v1.3</small
+        >TALLYPRIME • v1.4</small
       >
     </header>
     <article>
@@ -265,7 +273,7 @@
       <section id="results" hidden>
         <div id="info"></div>
         <div id="upgrade" class="panel" hidden>
-          v1.3 • Sync paused for review. Check the company, dates and ledgers. No payment will be
+          v1.4 • Sync paused for review. Check the company, dates and ledgers. No payment will be
           saved until you resume.
         </div>
         <section id="adjust" hidden>
@@ -282,6 +290,7 @@
         <div id="reasons" class="panel warning" hidden></div>
         <section id="dues" hidden>
           <h2 id="dueTitle">Customer dues</h2>
+          <div id="paidStats"></div>
           <div id="dueStats"></div>
           <small id="dueCoverage"></small>
           <label for="dueQuery">Find a customer in Tally</label>
@@ -372,7 +381,7 @@
             name = document.createElement("span"),
             amount = document.createElement("strong");
           name.textContent = item.name;
-          amount.textContent = item.label;
+          amount.textContent = item.paid + "\n" + item.label;
           row.append(name, amount);
           return row;
         }),
@@ -529,6 +538,7 @@
             dueLimit = 20;
           }
           put("dueTitle", r.dues.title);
+          put("paidStats", r.dues.paid);
           put("dueStats", r.dues.summary);
           put("dueCoverage", r.dues.coverage + " · As of " + r.dues.asOf);
           searchDues();

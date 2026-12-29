@@ -9,6 +9,13 @@ export type DueSnapshot = {
   // INR paise. Positive = customer owes us, negative = customer credit.
   entries: [string, number | null][];
   unlinked: number;
+  // v1.3 snapshots omit history. null means the receipt read failed.
+  history?: {
+    from: string;
+    limited: boolean;
+    held: number;
+    rows: [string, string, string, number][];
+  } | null;
 };
 
 export function readDueSnapshot(raw: string, business: string) {
@@ -50,7 +57,56 @@ export function readDueSnapshot(raw: string, business: string) {
     } else creditPaise -= amount;
   }
   if (!Number.isSafeInteger(duePaise) || !Number.isSafeInteger(creditPaise)) throw invalid();
+  const history = obj.history;
+  const customers = new Map<
+    string,
+    { paid: number; receipts: { date: string; number: string; amount: number }[] }
+  >();
+  let paid = 0;
+  if (history !== undefined && history !== null) {
+    const validDate = (d: string) =>
+      typeof d === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+      Number.isFinite(Date.parse(d)) &&
+      new Date(d).toISOString().slice(0, 10) === d;
+    if (
+      !validDate(history.from) ||
+      history.from > obj.asOf ||
+      typeof history.limited !== "boolean" ||
+      !Number.isSafeInteger(history.held) ||
+      history.held < 0 ||
+      !Array.isArray(history.rows)
+    )
+      throw invalid();
+    for (const row of history.rows) {
+      if (!Array.isArray(row) || row.length !== 4) throw invalid();
+      const [id, date, number, amount] = row;
+      if (
+        !balances.has(id) ||
+        !validDate(date) ||
+        date < history.from ||
+        date > obj.asOf ||
+        typeof number !== "string" ||
+        number.length > 160 ||
+        !Number.isSafeInteger(amount) ||
+        amount <= 0
+      )
+        throw invalid();
+      const c = customers.get(id) ?? {
+        paid: 0,
+        receipts: [] as { date: string; number: string; amount: number }[],
+      };
+      paid += amount;
+      if (!Number.isSafeInteger(paid)) throw invalid();
+      c.paid += amount;
+      c.receipts.push({ date, number, amount });
+      customers.set(id, c);
+    }
+  }
   return {
+    history: history
+      ? { from: history.from, limited: history.limited, held: history.held, customers, paid }
+      : history,
     company: obj.company,
     asOf: obj.asOf,
     checkedAt: obj.checkedAt,
@@ -65,4 +121,11 @@ export function readDueSnapshot(raw: string, business: string) {
 export type TallyDues = ReturnType<typeof readDueSnapshot>;
 export function tallyDifference(paise: number, khata: number | null) {
   return khata == null || !Number.isFinite(khata) || Math.round(khata * 100) !== paise;
+}
+
+export function paidFor(data: TallyDues | null | undefined, id: string | null) {
+  if (!id || !data?.balances.has(id) || !data.history) return null;
+  const sum = data.history.customers.get(id)?.paid;
+  // Never present a missing or ambiguous history as a confirmed zero.
+  return sum ?? (data.history.held ? null : 0);
 }

@@ -1,4 +1,5 @@
-import { readDueSnapshot } from "../src/lib/tally-due.ts";
+import { readPaid } from "./paid.mjs";
+import { readDueSnapshot, paidFor } from "../src/lib/tally-due.ts";
 import { debtorCollection, debtors, importLedgers } from "./ledgers.mjs";
 import { post } from "./tally.mjs";
 
@@ -25,7 +26,27 @@ export async function syncDebtors(cfg, store, asOf, send = post) {
             money.format(Math.abs(amount) / 100),
     });
   }
+  let history = null;
+  if (entries.length) {
+    try {
+      history = await readPaid(cfg, result.allowed, asOf, send);
+      if (history.held)
+        result.issues.push(
+          history.held +
+            " receipt vouchers excluded from paid totals. Check cash/bank ledgers, amounts and customer matches.",
+        );
+      if (history.limited)
+        result.issues.push(
+          "Books start date unavailable. Paid totals cover the selected date range only.",
+        );
+    } catch {
+      result.issues.push(
+        "Receipt history unavailable. Paid amounts are unknown. Check Tally and retry.",
+      );
+    }
+  }
   const doc = {
+    history,
     business: cfg.business,
     company: cfg.company,
     checkedAt,
@@ -35,6 +56,13 @@ export async function syncDebtors(cfg, store, asOf, send = post) {
   };
   const detail = JSON.stringify(doc);
   const summary = readDueSnapshot(detail, cfg.business);
+  for (const [i, row] of lines.entries()) {
+    const paid = paidFor(summary, entries[i][0]);
+    row.paid =
+      paid === null
+        ? "Paid unavailable"
+        : (history?.held ? "Verified paid " : "Paid ") + money.format(paid / 100);
+  }
   const available = entries.length - summary.unavailable;
   if (summary.unavailable)
     result.issues.push(
@@ -57,6 +85,18 @@ export async function syncDebtors(cfg, store, asOf, send = post) {
   result.dues = {
     asOf,
     lines,
+    paid: history
+      ? (history.held && !summary.history.paid
+          ? "Paid unverified"
+          : (history.held ? "Verified receipts " : "Tally paid ") +
+            money.format(summary.history.paid / 100)) +
+        " · " +
+        history.from +
+        " to " +
+        asOf +
+        (history.limited ? " · selected period only" : "") +
+        (history.held ? " · " + history.held + " held for review" : "")
+      : "Paid totals unavailable",
     title: cfg.preview
       ? "Tally due preview"
       : saved

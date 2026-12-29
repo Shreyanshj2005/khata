@@ -52,8 +52,8 @@ function legacy(opt = {}) {
       });
     if (path === "/")
       return new Response(
-        opt.version === "1.2"
-          ? "<title>Khata Connect</title>TALLYPRIME • v1.2"
+        ["1.2", "1.3"].includes(opt.version)
+          ? "<title>Khata Connect</title>TALLYPRIME • v" + opt.version
           : "<title>Khata Connect</title>Review details (up to 100 entries)",
       );
     assert.equal(path, "/api");
@@ -145,6 +145,13 @@ test("two-way saved connections require separate confirmation before resuming", 
 
 test("v1.2 is recognised and upgraded without signing the shop out", async () => {
   const old = legacy({ version: "1.2" });
+  assert.equal(await old.start(), "replace");
+  assert.equal(old.state.tokens.local, "test");
+  assert.equal(old.state.paused, true);
+});
+
+test("v1.3 balance users can upgrade to the paid history preview", async () => {
+  const old = legacy({ version: "1.3" });
   assert.equal(await old.start(), "replace");
   assert.equal(old.state.tokens.local, "test");
   assert.equal(old.state.paused, true);

@@ -5,8 +5,8 @@ import { paymentReport, diagnosis } from "../report.mjs";
 import { storeFor } from "../store.mjs";
 import { sync } from "../sync.mjs";
 export const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
-export const companyRequest =
-  '<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>KhataCompanies</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="KhataCompanies" ISMODIFY="No"><TYPE>Company</TYPE><FETCH>Name,GUID</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>';
+import { companyRequest, booksDate } from "../paid.mjs";
+export { companyRequest };
 export async function companies(port) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("Check the Tally port.");
   let doc;
@@ -21,7 +21,11 @@ export async function companies(port) {
   const rows = [env?.BODY?.DATA?.COLLECTION?.COMPANY]
     .flat()
     .filter(Boolean)
-    .map((c) => ({ name: c["@_NAME"] || c.NAME, guid: c.GUID || "" }))
+    .map((c) => ({
+      name: c["@_NAME"] || c.NAME,
+      guid: c.GUID || "",
+      booksFrom: booksDate(c, today()),
+    }))
     .filter((c) => typeof c.name === "string" && c.name);
   if (env?.HEADER?.STATUS !== "1" || !rows.length)
     throw Error("No company found. Load the company in TallyPrime and retry.");
@@ -75,12 +79,13 @@ export function backend(storage) {
       let bound = false;
       try {
         const matches = await companies(cfg.port);
-        if (!matches.some((c) => c.name === cfg.company && c.guid === cfg.guid))
+        const selected = matches.find((c) => c.name === cfg.company && c.guid === cfg.guid);
+        if (!selected)
           throw Error("Reopen the linked Tally company. Sync stopped to protect your records.");
         await store.bind();
         bound = true;
         const to = today();
-        const ledgers = await syncDebtors(cfg, store, to);
+        const ledgers = await syncDebtors({ ...cfg, booksFrom: selected.booksFrom }, store, to);
         const { doc, rows: vouchers } = await readVouchers(cfg, to);
         const period = { from: cfg.from, to };
         const result = await sync(cfg, store, vouchers, (xml) => post(cfg, xml), ledgers.allowed);

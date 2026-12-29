@@ -86,7 +86,7 @@ function DashboardPage() {
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Total received
+            {tally.data ? "Khata payments" : "Total received"}
           </p>
           <p className="mt-1 text-lg font-semibold text-foreground">
             {formatMoney(summary?.total_received, business.currencyCode)}

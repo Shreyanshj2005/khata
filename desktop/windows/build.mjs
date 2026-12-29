@@ -89,8 +89,8 @@ v.setStringValues(
     InternalName: "KhataConnect",
     OriginalFilename: "KhataConnect.exe",
     ProductName: "Khata Connect",
-    ProductVersion: "1.3.0",
-    FileVersion: "1.3.0",
+    ProductVersion: "1.4.0",
+    FileVersion: "1.4.0",
     LegalCopyright: "Includes Node.js and third-party software. See notices.",
   },
 );

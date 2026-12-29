@@ -1,3 +1,4 @@
+import { paidFor } from "@/lib/tally-due";
 import { useTallyDues } from "@/lib/use-tally-dues";
 import { TallyAmount, TallyOverview } from "@/components/tally-dues";
 import { ArchiveCustomer } from "@/components/archive-customer";
@@ -167,6 +168,8 @@ function CustomersPage() {
                 {amount(customer.customer_id) !== undefined ? (
                   <TallyAmount
                     paise={amount(customer.customer_id) ?? null}
+                    paid={paidFor(tally.data, customer.customer_id)}
+                    partial={!!tally.data?.history?.held}
                     khata={customer.balance_due}
                   />
                 ) : (

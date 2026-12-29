@@ -1,4 +1,5 @@
-import { formatMoney } from "@/lib/money";
+import { useState } from "react";
+import { formatMoney, formatDate } from "@/lib/money";
 import { tallyDifference, type TallyDues } from "@/lib/tally-due";
 import type { useTallyDues } from "@/lib/use-tally-dues";
 
@@ -23,6 +24,76 @@ export function LastRead({ data }: { data: TallyDues }) {
       })}{" "}
       IST
     </span>
+  );
+}
+
+export function PaidCoverage({ data }: { data: TallyDues }) {
+  const h = data.history;
+  if (!h)
+    return (
+      <p className="text-xs text-muted-foreground">
+        {h === null
+          ? "Tally receipt history unavailable. Check the connector and retry."
+          : "Update Khata Connect to v1.4 to view Tally payments."}
+      </p>
+    );
+  return (
+    <div className="space-y-1 text-xs text-muted-foreground">
+      <p>
+        Tally receipts · {formatDate(h.from)} – {formatDate(data.asOf)}
+      </p>
+      {h.limited && <p>Only the selected period is available. Earlier receipts may be missing.</p>}
+      {h.held > 0 && (
+        <p className="font-medium text-amber-700 dark:text-amber-400">
+          Paid totals are partial. {h.held} {h.held === 1 ? "receipt needs" : "receipts need"}{" "}
+          review in this shop.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function TallyReceiptList({ data, id }: { data: TallyDues; id: string }) {
+  const [shown, setShown] = useState(15);
+  const rows = data.history?.customers.get(id)?.receipts || [];
+  return (
+    <section className="mt-3 space-y-2">
+      <PaidCoverage data={data} />
+      {!!rows.length && (
+        <details className="rounded-lg border border-border bg-card px-3 py-2">
+          <summary className="cursor-pointer py-1 text-sm font-semibold">
+            Tally receipts ({rows.length})
+          </summary>
+          <p className="py-2 text-xs text-muted-foreground">
+            These receipts can also appear in Khata payments. Each is counted once in Tally paid.
+          </p>
+          <ul className="divide-y divide-border">
+            {rows.slice(0, shown).map((r, i) => (
+              <li key={i} className="flex justify-between items-center gap-3 py-2 text-sm">
+                <span className="min-w-0">
+                  <span className="block break-all font-medium">
+                    {r.number ? "Receipt " + r.number : "Receipt"}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">{formatDate(r.date)}</span>
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums">
+                  {formatMoney(r.amount / 100)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {rows.length > shown && (
+            <button
+              type="button"
+              onClick={() => setShown((n) => n + 25)}
+              className="w-full py-2 text-sm font-medium text-primary underline underline-offset-4"
+            >
+              Show more receipts
+            </button>
+          )}
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -54,6 +125,18 @@ export function TallyOverview({ data, failed }: ReturnType<typeof useTallyDues>)
             </p>
           )}
         </div>
+        {data.history && (
+          <div>
+            <div className="text-xs font-medium uppercase tracking-wide text-primary">
+              {data.history.held ? "Verified Tally paid" : "Tally paid"}
+            </div>
+            <p className="text-2xl font-semibold tabular-nums">
+              {(data.history.held && !data.history.paid) || !data.balances.size
+                ? "Unavailable"
+                : formatMoney(data.history.paid / 100)}
+            </p>
+          </div>
+        )}
         {data.creditPaise > 0 && (
           <div>
             <div className="text-xs text-muted-foreground">Customer advances</div>
@@ -61,6 +144,7 @@ export function TallyOverview({ data, failed }: ReturnType<typeof useTallyDues>)
           </div>
         )}
       </div>
+      <PaidCoverage data={data} />
       <LastRead data={data} />
       {failed && (
         <p role="status" className="text-xs">
@@ -83,25 +167,52 @@ export function TallyAmount({
   paise,
   khata,
   large = false,
+  paid,
+  partial = false,
 }: {
   paise: number | null;
   khata: number | null;
   large?: boolean;
+  paid?: number | null;
+  partial?: boolean;
 }) {
   const diff = paise !== null && tallyDifference(paise, khata);
   return (
-    <span className="block shrink-0 text-right tabular-nums">
-      <span className="block text-xs font-medium text-muted-foreground">
-        {paise !== null && paise < 0 ? "Tally advance" : "Tally due"}
-      </span>
-      <span className={large ? "block text-2xl font-semibold" : "block text-sm font-semibold"}>
-        {paise === null ? "Unavailable" : formatMoney(Math.abs(paise) / 100)}
-      </span>
-      {(diff || paise === null || large) && (
-        <span className="block text-xs text-muted-foreground">
-          Khata · {khata === null ? "Unavailable" : formatMoney(khata)}
+    <span
+      className={
+        "flex shrink-0 flex-wrap justify-end text-right tabular-nums " +
+        (large ? "gap-x-6 gap-y-2" : "flex-col gap-1 sm:flex-row sm:gap-6")
+      }
+    >
+      {paid !== undefined && (
+        <span className="block">
+          <span className="block text-xs font-medium text-muted-foreground">
+            {partial ? "Verified paid" : "Tally paid"}
+          </span>
+          <span
+            className={
+              large
+                ? "block text-2xl font-semibold text-primary"
+                : "block text-sm font-semibold text-primary"
+            }
+          >
+            {paid === null ? "Unavailable" : formatMoney(paid / 100)}
+          </span>
         </span>
       )}
+      <span className="block">
+        <span className="block text-xs font-medium text-muted-foreground">
+          {paise !== null && paise < 0 ? "Tally advance" : "Tally due"}
+        </span>
+        <span className={large ? "block text-2xl font-semibold" : "block text-sm font-semibold"}>
+          {paise === null ? "Unavailable" : formatMoney(Math.abs(paise) / 100)}
+        </span>
+        {(diff || paise === null || large) && (
+          <span className="block text-xs text-muted-foreground">
+            Khata · {khata === null ? "Unavailable" : formatMoney(khata)}
+          </span>
+        )}
+      </span>
     </span>
   );
 }

@@ -1,6 +1,6 @@
 import { useTallyDues } from "@/lib/use-tally-dues";
-import { TallyAmount, LastRead } from "@/components/tally-dues";
-import { tallyDifference } from "@/lib/tally-due";
+import { TallyAmount, LastRead, TallyReceiptList } from "@/components/tally-dues";
+import { tallyDifference, paidFor } from "@/lib/tally-due";
 import { ArchiveCustomer } from "@/components/archive-customer";
 import { useArchives, isArchived } from "@/lib/customer-archive";
 import { TallyContact } from "@/components/tally-contact";
@@ -108,7 +108,13 @@ function CustomerDetailPage() {
             </p>
           </div>
           {paise !== undefined ? (
-            <TallyAmount paise={paise} khata={customer.balance_due} large />
+            <TallyAmount
+              paise={paise}
+              paid={paidFor(tally.data, id)}
+              partial={!!tally.data?.history?.held}
+              khata={customer.balance_due}
+              large
+            />
           ) : (
             <div className="text-right">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -134,6 +140,7 @@ function CustomerDetailPage() {
         {paise !== undefined && tally.data && (
           <div className="mt-3 rounded-lg bg-muted p-3">
             <LastRead data={tally.data} />
+            <TallyReceiptList key={id} data={tally.data} id={id} />
             {paise === null ? (
               <p className="text-sm">
                 Tally did not return a readable closing balance. Check the customer ledger.
@@ -150,15 +157,15 @@ function CustomerDetailPage() {
         )}
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <MiniStat
-            label="Total billed"
+            label={paise !== undefined ? "Khata bills" : "Total billed"}
             value={formatMoney(customer.total_billed, business.currencyCode)}
           />
           <MiniStat
-            label="Total paid"
+            label={paise !== undefined ? "Khata payments" : "Total paid"}
             value={formatMoney(customer.total_paid, business.currencyCode)}
           />
           <MiniStat
-            label="Opening balance"
+            label={paise !== undefined ? "Khata opening" : "Opening balance"}
             value={formatMoney(customer.opening_balance, business.currencyCode)}
           />
         </div>
@@ -218,7 +225,9 @@ function CustomerDetailPage() {
       <Tabs defaultValue="bills">
         <TabsList>
           <TabsTrigger value="bills">Bills ({data.bills.length})</TabsTrigger>
-          <TabsTrigger value="payments">Payments ({data.payments.length})</TabsTrigger>
+          <TabsTrigger value="payments">
+            {paise !== undefined ? "Khata payments" : "Payments"} ({data.payments.length})
+          </TabsTrigger>
           <TabsTrigger value="reminders">Reminders ({data.reminders.length})</TabsTrigger>
         </TabsList>
 
@@ -272,7 +281,9 @@ function CustomerDetailPage() {
         <TabsContent value="payments" className="mt-4 space-y-2">
           {data.payments.length === 0 ? (
             <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-              No payments recorded yet.
+              {paise !== undefined
+                ? "No payments posted to Khata. Check Tally receipts above."
+                : "No payments recorded yet."}
             </p>
           ) : (
             data.payments.map((payment) => (

@@ -53,7 +53,7 @@ export function moneyPaise(raw) {
 function money(raw) {
   return moneyPaise(raw) / 100;
 }
-function voucherDate(raw, period) {
+export function voucherDate(raw, period) {
   const value = String(raw ?? "");
   const match = /^(\d{1,2})-([a-z]{3})-(\d{4}|\d{2})$/i.exec(value);
   if (!match) return value.replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3");
@@ -75,7 +75,7 @@ const blank = (v) =>
   (typeof v === "object" && !Array.isArray(v) && Object.keys(v).every((k) => k.startsWith("@_")));
 const nameKey = (v) => (typeof v === "string" ? v.trim().toLowerCase() : "");
 const entries = (v, k) => array(v[k + ".LIST"]).filter((x) => !blank(x));
-function voucherType(v) {
+export function voucherType(v) {
   const name = String(blank(v.VOUCHERTYPENAME) ? v["@_VCHTYPE"] || "" : v.VOUCHERTYPENAME).trim();
   return { sales: "Sales", receipt: "Receipt" }[name.toLowerCase()] || name;
 }

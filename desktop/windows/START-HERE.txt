@@ -1,9 +1,19 @@
-KHATA CONNECT v1.3   |   Windows x64   |   TallyPrime
+KHATA CONNECT v1.4   |   Windows x64   |   TallyPrime
 
-CHECK A CUSTOMER DUE
+CHECK CUSTOMER PAYMENTS AND BALANCES
+
+The website and Khata Connect must both be updated. Existing installations
+with Tally setup 04 and 05 do not need a new database migration.
 
 Keep the correct Tally company open. In Tally due preview, search the
 customer's name. Compare their due or advance with the ledger in Tally.
+Paid is the total of verified Tally receipts in the period shown. When
+Tally returns the books start date, the connector reads from that date,
+even for receipts before your bill import start date. Open the customer
+on the website and expand Tally receipts for dates, numbers and amounts.
+If you see a partial total or an unavailable amount, check the receipt
+period, bank and cash ledger names and original receipts in Tally.
+
 Earlier transactions are included in the closing balance even if the
 voucher start date is later. The preview does not publish any amount.
 
@@ -23,7 +33,7 @@ UPDATE AN EXISTING SHOP
    If the old connector is detected, choose Yes to update. The update checks
    the running connector, confirms it is idle, and closes only that connector.
    Your saved login and shop are kept. If you had automatic startup, the
-   installed copy is updated. Look for v1.3 in the NEW browser tab.
+   installed copy is updated. Look for v1.4 in the NEW browser tab.
 3. The new version opens a paused preview for the existing connection.
    Review the shop, company and starting date. Include both the sale date
    and the receipt date for any bill missing from Khata.
@@ -33,7 +43,8 @@ UPDATE AN EXISTING SHOP
    bill reference or date (DD/MM/YYYY). Include other voucher types if needed.
    READY means eligible in preview. MATCHED means already imported.
    REVIEW means check the specific reason before relying on the totals.
-   On Account, advances and split receipts are not automatically allocated.
+   On Account or split receipts can count towards Tally paid. They are not
+   automatically allocated to a Khata bill.
 5. If Tally shows Backup Failed or data exceptions, check them in Tally first.
    Confirm a successful backup before applying historical changes.
    Only after reviewing the results, click Save settings & resume sync
@@ -78,7 +89,7 @@ FRESH SETUP
 You may close the browser tab. The app checks every minute while the PC is awake
 and signed in. Reopen Khata Connect for status, pause, resume or disconnect.
 Disconnect removes the saved session and shortcuts. Existing records remain.
-To change shops, disconnect and run v1.3 again. For dates or bank mapping, pause first.
+To change shops, disconnect and run v1.4 again. For dates or bank mapping, pause first.
 The installed copy stays in %LOCALAPPDATA%\KhataConnect after disconnect.
 
 Supported records include Sundry Debtors, eligible credit sales and receipts
