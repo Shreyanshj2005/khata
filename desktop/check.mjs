@@ -996,3 +996,121 @@ test("699 eligible incoming sales drain in batches without duplicates on repeate
   assert.equal(db.state.bills.length, 699);
   assert.equal(new Set(db.state.bills.map((row) => row.request_key)).size, 699);
 });
+
+function batchReceipt(i) {
+  const v = oldReceipt("payment-" + i, i === 0 ? 30000 : 100, {
+    DATE: "20261226",
+    PARTYLEDGERNAME: "Cash",
+    VOUCHERNUMBER: String(4358 + i),
+  });
+  const credit = v["ALLLEDGERENTRIES.LIST"][1];
+  switch (i % 4) {
+    case 1:
+      credit["BILLALLOCATIONS.LIST"] = [{ BILLTYPE: "On Account", AMOUNT: "100" }];
+      break;
+    case 2:
+      credit["BILLALLOCATIONS.LIST"] = [{ BILLTYPE: "Advance", NAME: "Advance", AMOUNT: "100" }];
+      break;
+    case 3:
+      credit["BILLALLOCATIONS.LIST"] = [
+        { BILLTYPE: "Agst Ref", NAME: "B1", AMOUNT: "40" },
+        { BILLTYPE: "Agst Ref", NAME: "B2", AMOUNT: "60" },
+      ];
+      break;
+  }
+  return v;
+}
+const voucherDoc = (VOUCHER) => ({
+  ENVELOPE: { HEADER: { STATUS: "1" }, BODY: { DATA: { COLLECTION: { VOUCHER } } } },
+});
+async function checkBatch(raw, saveDues, { preview = false, second = raw, prior = [] } = {}) {
+  const settings = { ...cfg, booksFrom: payWindow.from, preview, push: false };
+  const db = fake(true);
+  db.state.journal.push(...prior);
+  db.customerLinks = async () => [];
+  db.importCustomers = async () => [{ guid: "abc", id: "customer", action: "link" }];
+  db.saveDues = saveDues;
+  db.reserve = db.inbound = assert.fail;
+  const ledgers = await syncDebtors(settings, db, payWindow.to, async (_, xml) => {
+    assert.match(xml, /<TALLYREQUEST>Export<\/TALLYREQUEST>/i);
+    return xml.includes("KhataDebtors")
+      ? parse(debtorXml.replace("</LEDGER>", "<CLOSINGBALANCE>22447 Dr</CLOSINGBALANCE></LEDGER>"))
+      : voucherDoc(raw);
+  });
+  const result = await sync(
+    settings,
+    db,
+    unpack(voucherDoc(second), payWindow),
+    assert.fail,
+    ledgers.allowed,
+    ledgers.receiptIndex,
+  );
+  assert.deepEqual(db.state.journal, prior);
+  assert.equal(db.state.bills.length + db.state.payments.length, 0);
+  return { result, ledgers, report: paymentReport(result.receipts, preview, true) };
+}
+test("372 receipts including cash 4358 sync to customer history in preview, on replay and after restart without adjusting bills", async () => {
+  const raw = Array.from({ length: 372 }, (_, i) => batchReceipt(i));
+  let last;
+  for (const preview of [true, false, false]) {
+    const { report, result, ledgers } = await checkBatch(
+      raw,
+      preview
+        ? assert.fail
+        : (s) => {
+            last = s;
+          },
+      { preview },
+    );
+    assert.deepEqual(ledgers.issues, []);
+    assert.deepEqual(result.issues, []);
+    assert.match(
+      report.summary,
+      /Receipts read: 372.*History (ready|saved): 372.*History only: 372.*Review: 0/,
+    );
+    assert.match(
+      report.lines.find((s) => s.includes("4358")),
+      /No bill reference.*Ram & Co.*30,000.00/,
+    );
+    assert.doesNotMatch(report.summary, /4358|Ram|30,000/);
+    assert.doesNotMatch(paymentReport(result.receipts, preview).lines.join(" "), /Ram|30,000/);
+    if (preview) continue;
+    const snap = readDueSnapshot(last, cfg.business, true);
+    assert.equal(snap.history.paid, 6710000);
+    assert.equal(snap.history.customers.get("customer").receipts.length, 372);
+    assert.equal(snap.duePaise, 2244700);
+  }
+});
+test("same GUID corrections replace history, cancelled receipts drop out, duplicates never add a second credit", async () => {
+  let snap;
+  const save = (s) => {
+    snap = readDueSnapshot(s, cfg.business, true);
+  };
+  const v = batchReceipt(0);
+  const edited = { ...v, "ALLLEDGERENTRIES.LIST": [leg("Cash", "-10"), leg("Ram & Co", "10")] };
+  await checkBatch([v, { ...v, GUID: "PAYMENT-0" }], save);
+  assert.equal(snap.history.paid, 3000000);
+  await checkBatch([v, edited], save);
+  assert.equal(snap.history.held, 1);
+  assert.equal(snap.history.paid, 0);
+  await checkBatch([edited], save);
+  assert.equal(snap.history.paid, 1000);
+  await checkBatch([{ ...edited, ISCANCELLED: "Yes" }], save);
+  assert.equal(snap.history.paid, 0);
+  assert.equal(snap.duePaise, 2244700);
+});
+test("failed publication, changed credits across reads and previously posted bills never get a clean history-only status", async () => {
+  const v = batchReceipt(0);
+  const failed = await checkBatch([v], () => {
+    throw Error("network");
+  });
+  assert.match(failed.report.summary, /History saved: 0.*Review: 1/);
+  const changed = await checkBatch([v], () => {}, {
+    second: [{ ...v, "ALLLEDGERENTRIES.LIST": [leg("Cash", "-1"), leg("Ram & Co", "1")] }],
+  });
+  assert.match(changed.report.lines[0], /differs between Tally reads/);
+  const prior = await checkBatch([v], () => {}, {
+    prior: [{ doc_key: "in:Receipt:payment-0", state: "done" }],
+  });
+  assert.match(prior.report.summary, /History saved: 1.*History only: 0.*Review: 1/);
+});

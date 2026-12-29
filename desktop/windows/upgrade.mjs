@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-export const release = "1.4.2";
+export const release = "1.5";
 export const proof = (secret, nonce) => createHmac("sha256", secret).update(nonce).digest("hex");
 
 // A second launch used to open the old UI regardless of which binary was running.
@@ -30,7 +30,7 @@ export async function existingInstance(os, origin, secret, request = fetch) {
     });
     return "opened";
   }
-  if (version && !["1.2", "1.3", "1.4", "1.4.1"].includes(version))
+  if (version && !["1.2", "1.3", "1.4", "1.4.1", "1.4.2"].includes(version))
     throw Error("different version");
   const page = await (await get("/")).text();
   if (

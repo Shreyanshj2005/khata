@@ -1,4 +1,4 @@
-import { render, screen, cleanup } from "@testing-library/react";
+import { fireEvent, render, screen, cleanup } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { readDueSnapshot, paidFor } from "@/lib/tally-due";
 import { TallyAmount, TallyOverview, TallyReceiptList } from "@/components/tally-dues";
@@ -101,5 +101,66 @@ it("refuses history outside the period, unmatched identities and negative receip
   ]) {
     const history = { from: "2024-04-01", held: 0, limited: false, rows: [row] };
     expect(() => readDueSnapshot(JSON.stringify({ ...amounts, history }), "test")).toThrow();
+  }
+});
+it("requires aligned unique voucher and customer identities for new snapshots but reads older history", () => {
+  const row = ["c", "2024-12-26", "4358", 3000000];
+  const parse = (rows: unknown[], guids?: string[], strict = true) =>
+    readDueSnapshot(
+      JSON.stringify({
+        ...amounts,
+        history: { from: "2024-04-01", held: 0, limited: false, rows, guids },
+      }),
+      "test",
+      strict,
+    );
+  expect(parse([row], undefined, false).history?.paid).toBe(3000000);
+  for (const ids of [undefined, [], ["a", "a"], ["a", " A "], ["", "b"]])
+    expect(() => parse([row, row], ids)).toThrow();
+  expect(() => parse([row, ["d", "2024-12-25", "4358", 50]], ["a", "a"])).toThrow();
+  expect(parse([row, ["d", "2024-12-26", "4358", 50]], ["a", "a"]).history?.paid).toBe(3000050);
+  expect(parse([row, row], ["a", "b"]).history?.paid).toBe(6000000);
+});
+it("finds a receipt beyond the first page by name, date, amount or number without reducing closing due", () => {
+  const rows = [
+    ["c", "2024-12-26", "4358", 3000000],
+    ...Array.from({ length: 12 }, (_, i) => ["d", "2024-12-27", "Z" + i, 500]),
+  ];
+  const data = readDueSnapshot(
+    JSON.stringify({
+      ...amounts,
+      entries: [
+        ["c", 2244700],
+        ["d", 0],
+      ],
+      history: {
+        from: "2024-04-01",
+        held: 0,
+        limited: false,
+        rows,
+        guids: rows.map((r) => ("g" + r[2]).toLowerCase()),
+      },
+    }),
+    "test",
+  );
+  render(
+    <TallyOverview
+      data={data}
+      failed={false}
+      customers={[
+        { customer_id: "c", name: "Shop A" },
+        { customer_id: "d", name: "Shop B" },
+      ]}
+    />,
+  );
+  fireEvent.click(screen.getByText(/Verified Tally payments/));
+  expect(screen.queryByText(/Receipt 4358/)).toBeNull();
+  const input = screen.getByLabelText("Search Tally receipts");
+  for (const value of ["4358", "26/12/2024", "shop a", "30000"]) {
+    fireEvent.change(input, { target: { value } });
+    expect(screen.getByText(/Receipt 4358/)).toBeInTheDocument();
+    expect(screen.getByText("Shop A")).toBeInTheDocument();
+    expect(screen.getByText("₹30,000.00")).toBeInTheDocument();
+    expect(screen.getByText("₹22,447.00")).toBeInTheDocument();
   }
 });

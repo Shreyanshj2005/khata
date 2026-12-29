@@ -231,7 +231,7 @@
   <main>
     <header>
       <img alt="" src="data:image/png;base64,LOGO_DATA" />Khata Connect<small
-        >TALLYPRIME • v1.4.2</small
+        >TALLYPRIME • v1.5</small
       >
     </header>
     <article>
@@ -273,7 +273,7 @@
       <section id="results" hidden>
         <div id="info"></div>
         <div id="upgrade" class="panel" hidden>
-          v1.4.2 • Sync paused for review. Check the company, dates and ledgers. No payment will be
+          v1.5 • Sync paused for review. Check the company, dates and ledgers. No payment will be
           saved until you resume.
         </div>
         <section id="adjust" hidden>
@@ -304,11 +304,12 @@
           <h2>Payment check</h2>
           <div id="paymentStats"></div>
           <small
-            >Payment check covers posting to individual bills. A verified receipt can count in Tally
-            paid even if its bill link needs review. Do not enter it twice.</small
+            >History includes verified customer payments in this check. History only means no Khata
+            bill was adjusted. Bill counts can overlap with history. Do not add the totals or enter
+            a payment twice.</small
           >
           <div id="paymentSearch">
-            <label for="query">Find a receipt, bill or date</label>
+            <label for="query">Find a customer, receipt, bill or date</label>
             <input
               id="query"
               type="search"
@@ -420,7 +421,7 @@
           ? "No standard Receipt vouchers returned. Try including other voucher types. Check the company and date range."
           : rows.length
             ? "Showing " + Math.min(limit, rows.length) + " of " + rows.length
-            : "No match. Check the number, date range and voucher type.",
+            : "No match in this check. Search filters the list. Change the start date above and preview again to include older vouchers.",
       );
       show("more", rows.length > limit);
       show("paymentSearch", paymentLines.length || otherLines.length);

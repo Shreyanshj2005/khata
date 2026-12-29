@@ -89,10 +89,17 @@ export function backend(storage) {
         const ledgers = await syncDebtors({ ...cfg, booksFrom: selected.booksFrom }, store, to);
         const { doc, rows: vouchers } = await readVouchers(cfg, to);
         const period = { from: cfg.from, to };
-        const result = await sync(cfg, store, vouchers, (xml) => post(cfg, xml), ledgers.allowed);
+        const result = await sync(
+          cfg,
+          store,
+          vouchers,
+          (xml) => post(cfg, xml),
+          ledgers.allowed,
+          ledgers.receiptIndex,
+        );
         const issues = [...ledgers.issues, ...result.issues],
           list = cfg.preview ? "plans" : "done";
-        const payments = paymentReport(result.receipts, cfg.preview);
+        const payments = paymentReport(result.receipts, cfg.preview, true);
         payments.other = otherVouchers(doc, period).map(
           (row) =>
             row.type +
@@ -110,7 +117,7 @@ export function backend(storage) {
           (cfg.preview ? "Preview only • no records saved" : "Changes this check") +
           "\nCustomers: " +
           ledgers[list].length +
-          " · Vouchers: " +
+          " · Bill entries: " +
           result[list].length +
           " · To review: " +
           issues.length +

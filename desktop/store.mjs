@@ -101,7 +101,7 @@ export function storeFor(db, cfg) {
     },
     async saveDues(detail, checkedAt) {
       if (cfg.preview) throw Error("Preview must not publish balances");
-      const snapshot = readDueSnapshot(detail, business_id);
+      const snapshot = readDueSnapshot(detail, business_id, true);
       if (snapshot.company !== cfg.company || checkedAt !== snapshot.checkedAt)
         throw Error("Tally balance scope mismatch");
       // Reserved key outside the in:/out: voucher namespace. Replace the

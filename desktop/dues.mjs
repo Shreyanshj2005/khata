@@ -26,10 +26,13 @@ export async function syncDebtors(cfg, store, asOf, send = post) {
             money.format(Math.abs(amount) / 100),
     });
   }
+  const verified = new Map();
   let history = null;
   if (entries.length) {
     try {
-      history = await readPaid(cfg, result.allowed, asOf, send);
+      history = await readPaid(cfg, result.allowed, asOf, send, (guid, row) =>
+        verified.set(guid, row),
+      );
       if (history.held)
         result.issues.push(
           history.held +
@@ -90,6 +93,8 @@ export async function syncDebtors(cfg, store, asOf, send = post) {
       );
     }
   }
+  // Never report a successful history sync if publishing failed.
+  result.receiptIndex = history && (saved || cfg.preview) ? verified : new Map();
   result.dues = {
     asOf,
     lines,

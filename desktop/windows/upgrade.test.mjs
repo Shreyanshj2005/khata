@@ -52,7 +52,7 @@ function legacy(opt = {}) {
       });
     if (path === "/")
       return new Response(
-        ["1.2", "1.3", "1.4", "1.4.1"].includes(opt.version)
+        ["1.2", "1.3", "1.4", "1.4.1", "1.4.2"].includes(opt.version)
           ? "<title>Khata Connect</title>TALLYPRIME • v" + opt.version
           : "<title>Khata Connect</title>Review details (up to 100 entries)",
       );
@@ -202,8 +202,8 @@ test("scheduled retries recover from disconnection and never overlap a running c
 });
 
 import { launcher } from "./launch.mjs";
-test("upgrades both v1.4 and v1.4.1 to a paused preview", async () => {
-  for (const version of ["1.4", "1.4.1"]) {
+test("upgrades v1.4 through v1.4.2 to a paused preview", async () => {
+  for (const version of ["1.4", "1.4.1", "1.4.2"]) {
     const old = legacy({ version });
     assert.equal(await old.start(), "replace");
     assert.equal(old.state.paused, true);

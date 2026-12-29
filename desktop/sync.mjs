@@ -24,7 +24,7 @@ const group = (items, key) => {
   }
   return (k) => map.get(norm(k)) || [];
 };
-export async function sync(cfg, store, remote, send, allowed) {
+export async function sync(cfg, store, remote, send, allowed, receiptIndex) {
   const { customers, bills, payments, journal } = await store.snapshot();
   if (cfg.preview && allowed)
     for (const row of allowed.values()) if (row.id.startsWith("preview:")) customers.push(row);
@@ -35,6 +35,10 @@ export async function sync(cfg, store, remote, send, allowed) {
     ids = new Map(customers.map((c) => [c.id, c.name]));
   const byNumber = group(bills, (b) => b.bill_number);
   const seen = new Map(journal.map((r) => [r.doc_key, r]));
+  const receiptKeys = group(
+    journal.filter((r) => r.doc_key.startsWith("in:Receipt:")),
+    (r) => r.doc_key.slice("in:Receipt:".length),
+  );
   const imported = new Set(
     journal
       .filter((r) => r.doc_key.startsWith("in:"))
@@ -173,12 +177,24 @@ export async function sync(cfg, store, remote, send, allowed) {
   for (const r of input) {
     const sale = r.type === "Sales";
     const label = "Import " + r.type + " " + (r.number || "(unnumbered)");
+    const candidate = !sale && r.active && receiptIndex?.get(norm(r.guid));
+    const verified =
+      candidate &&
+      r.date === candidate.date &&
+      String(r.number ?? "").trim() === candidate.number &&
+      r.fingerprint === candidate.fingerprint &&
+      byGuid(r.guid).length === 1
+        ? candidate
+        : null;
     const record = (status, reason) => {
       if (!sale)
         receipts.push({
           number: r.number || "(unnumbered)",
           date: r.date,
-          ref: r.ref || "",
+          ref: status === "history" ? "" : r.ref || "",
+          ...(verified && {
+            history: Array.from(verified.credits, ([id, paise]) => ({ name: ids.get(id), paise })),
+          }),
           status,
           reason,
         });
@@ -204,6 +220,20 @@ export async function sync(cfg, store, remote, send, allowed) {
     }
     if (r.marker || (r.remote && (billMap.has(r.remote) || paymentIds.has(r.remote)))) {
       record("skipped", "has a Khata export marker");
+      continue;
+    }
+    if (!sale && receiptKeys(r.guid).some((row) => row.doc_key !== "in:Receipt:" + r.guid)) {
+      review("voucher GUID spelling changed after import. Check the original payment");
+      continue;
+    }
+    if (candidate && !verified) {
+      review("voucher differs between Tally reads or has a duplicate GUID. Check again");
+      continue;
+    }
+    // A verified customer credit is independent of bill posting. It already
+    // belongs to the replaceable snapshot, never reserve it or invent a bill.
+    if (!r.valid && cfg.pull && verified && r.historyReason && !receiptKeys(r.guid).length) {
+      record("history", r.historyReason + " · No bill adjusted");
       continue;
     }
     if (!r.valid) {

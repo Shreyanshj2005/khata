@@ -44,7 +44,7 @@ function DashboardPage() {
         <p className="text-sm text-muted-foreground">Where your shop's credit stands right now.</p>
       </div>
 
-      <TallyOverview {...tally} />
+      <TallyOverview {...tally} customers={customers} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={tally.data ? "Khata outstanding" : "Total outstanding"}

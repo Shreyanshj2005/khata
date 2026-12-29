@@ -14,11 +14,13 @@ export type DueSnapshot = {
     from: string;
     limited: boolean;
     held: number;
+    // Parallel to rows for compatibility with v1.4 readers.
+    guids?: string[];
     rows: [string, string, string, number][];
   } | null;
 };
 
-export function readDueSnapshot(raw: string, business: string) {
+export function readDueSnapshot(raw: string, business: string, requireGuids = false) {
   const obj: DueSnapshot = JSON.parse(raw);
   const invalid = () => new Error("Invalid Tally balance snapshot");
   if (
@@ -78,7 +80,15 @@ export function readDueSnapshot(raw: string, business: string) {
       !Array.isArray(history.rows)
     )
       throw invalid();
-    for (const row of history.rows) {
+    const guids = history.guids;
+    if (
+      guids === undefined
+        ? requireGuids && history.rows.length > 0
+        : !Array.isArray(guids) || guids.length !== history.rows.length
+    )
+      throw invalid();
+    const vouchers = new Map<string, { date: string; number: string; customers: Set<string> }>();
+    for (const [i, row] of history.rows.entries()) {
       if (!Array.isArray(row) || row.length !== 4) throw invalid();
       const [id, date, number, amount] = row;
       if (
@@ -92,6 +102,15 @@ export function readDueSnapshot(raw: string, business: string) {
         amount <= 0
       )
         throw invalid();
+      if (guids) {
+        const guid = guids[i];
+        if (typeof guid !== "string" || !guid || guid !== guid.trim().toLowerCase())
+          throw invalid();
+        const v = vouchers.get(guid) ?? { date, number, customers: new Set<string>() };
+        if (v.date !== date || v.number !== number || v.customers.has(id)) throw invalid();
+        v.customers.add(id);
+        vouchers.set(guid, v);
+      }
       const c = customers.get(id) ?? {
         paid: 0,
         receipts: [] as { date: string; number: string; amount: number }[],

@@ -119,7 +119,14 @@ do {
     const ledgers =
       cfg.pull && cfg.importCustomers !== false ? await syncDebtors(cfg, store, to) : null;
     const { rows: remote } = await readVouchers(cfg, to);
-    const result = await sync(cfg, store, remote, (xml) => post(cfg, xml), ledgers?.allowed);
+    const result = await sync(
+      cfg,
+      store,
+      remote,
+      (xml) => post(cfg, xml),
+      ledgers?.allowed,
+      ledgers?.receiptIndex,
+    );
     if (ledgers) for (const k of ["issues", "plans", "done"]) result[k].unshift(...ledgers[k]);
     const payments = paymentReport(result.receipts, cfg.preview);
     const summary = `${ledgers ? ledgers.allowed.size + " linked customers · " : ""}${result.done.length} completed, ${result.plans.length} pending, ${result.issues.length} to review · ${payments.summary}`;

@@ -70,9 +70,15 @@ test("packaged connector searches past 699 sales and previews while paused", asy
     await until(() => !el("payments").hidden && !el("approve").hidden);
     assert.match(el("summary").textContent, /Sales read: 699/);
     assert.match(el("reasons").textContent, /699 × Sales without ledger lines/);
-    assert.match(window.document.querySelector("header").textContent, /v1\.4\.2/);
-    assert.match(el("paymentStats").textContent, /Receipts read: 1.*Review: 1/);
-    assert.match(el("paymentList").textContent, /Receipt R-7.*3689.*On Account/);
+    assert.match(window.document.querySelector("header").textContent, /v1\.5/);
+    assert.match(
+      el("paymentStats").textContent,
+      /Receipts read: 1.*History ready: 1.*History only: 1.*Review: 0/,
+    );
+    assert.match(
+      el("paymentList").textContent,
+      /Receipt R-7.*HISTORY READY.*On Account.*Sample Customer.*12.00/,
+    );
     el("query").value = "20/12/2025";
     el("query").dispatchEvent(new window.Event("input"));
     assert.match(el("paymentList").textContent, /Receipt R-7/);
@@ -96,6 +102,11 @@ test("packaged connector searches past 699 sales and previews while paused", asy
     );
     const stored = () => fs.readFileSync(join(dir, "dues.json"), "utf8");
     const before = stored();
+    assert.deepEqual(JSON.parse(before).history.guids, ["id-r-7"]);
+    el("query").value = "R-7";
+    el("query").dispatchEvent(new window.Event("input"));
+    assert.match(el("paymentStats").textContent, /History saved: 1.*Review: 0/);
+    assert.match(el("paymentList").textContent, /HISTORY SAVED.*No bill adjusted/);
     fs.writeFileSync(join(dir, "empty-debtors"), "true");
     el("sync").click();
     await until(() => el("dueTitle").textContent.includes("previous web results kept"));

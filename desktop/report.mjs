@@ -1,11 +1,16 @@
 // No customer names, amounts or bill numbers in the shared status summary.
-export function paymentReport(receipts, preview) {
+export function paymentReport(receipts, preview, localDetails = false) {
+  const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+  const historyLabel = preview ? "History ready" : "History saved";
   const counts = new Map();
   for (const row of receipts) counts.set(row.status, (counts.get(row.status) || 0) + 1);
   const summary = [
     "Receipts read: " + receipts.length,
-    (preview ? "Ready: " : "New: ") + (counts.get(preview ? "ready" : "imported") || 0),
-    "Already in Khata: " + (counts.get("matched") || 0),
+    historyLabel + ": " + receipts.filter((r) => r.history).length,
+    "History only: " + (counts.get("history") || 0),
+    (preview ? "Bill ready: " : "Bill posted: ") +
+      (counts.get(preview ? "ready" : "imported") || 0),
+    "Already on bill: " + (counts.get("matched") || 0),
     "Review: " + (counts.get("review") || 0),
     ...(counts.has("pending") ? ["Pending: " + counts.get("pending")] : []),
     ...(counts.has("skipped") ? ["Skipped: " + counts.get("skipped")] : []),
@@ -24,9 +29,16 @@ export function paymentReport(receipts, preview) {
         (r.date || "date missing") +
         (r.ref ? " · Bill " + r.ref : "") +
         "\n" +
-        r.status.toUpperCase() +
+        (r.status === "history" ? historyLabel.toUpperCase() : r.status.toUpperCase()) +
         " — " +
-        r.reason
+        r.reason +
+        (r.history && r.status !== "history" ? " · " + historyLabel : "") +
+        (localDetails && r.history
+          ? " · " +
+            r.history
+              .map((c) => (c.name || "Customer") + " " + money.format(c.paise / 100))
+              .join(", ")
+          : "")
       ).replace(/[\r\t]/g, " "),
     );
   return { summary, lines };

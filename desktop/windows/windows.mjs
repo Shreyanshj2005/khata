@@ -119,11 +119,11 @@ export function notice(code) {
     U1: "Could not complete the update. Leave Tally open. If Khata Connect is still running, pause sync and wait for the current check to finish. Try the new file again. Do not disconnect.",
   }[code];
   if (!message) return;
-  const command = `(New-Object -ComObject WScript.Shell).Popup('${message}',120,'Khata Connect v1.4.2 - ${code}',4144) | Out-Null`;
+  const command = `(New-Object -ComObject WScript.Shell).Popup('${message}',120,'Khata Connect v1.5 - ${code}',4144) | Out-Null`;
   const fallback = () => {
     try {
       const path = join(home, "Startup-help.txt");
-      fs.writeFileSync(path, "Khata Connect v1.4.2 - " + code + "\r\n" + message);
+      fs.writeFileSync(path, "Khata Connect v1.5 - " + code + "\r\n" + message);
       const help = spawn(join(system, "System32", "notepad.exe"), [path], { stdio: "ignore" });
       help.on("error", () => {});
       help.unref();
@@ -176,7 +176,7 @@ export function confirmUpdate() {
   return (
     ps(
       `Add-Type -AssemblyName PresentationFramework
-$reply=[System.Windows.MessageBox]::Show('Update Khata Connect to v1.4.2? The old connector will pause and close. Your saved shop and login will stay on this PC. Existing automatic shortcuts will use v1.4.2. Sync stays paused for a preview. TallyPrime will stay open.', 'Khata Connect update', 'YesNo','Question','No')
+$reply=[System.Windows.MessageBox]::Show('Update Khata Connect to v1.5? The old connector will pause and close. Your saved shop and login will stay on this PC. Existing automatic shortcuts will use v1.5. Sync stays paused for a preview. TallyPrime will stay open.', 'Khata Connect update', 'YesNo','Question','No')
 [Console]::Write($reply.ToString())`,
       "",
       180000,

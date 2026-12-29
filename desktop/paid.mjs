@@ -1,5 +1,6 @@
 import {
   collection as voucherQuery,
+  receiptFingerprint,
   moneyPaise,
   post,
   voucherDate,
@@ -75,7 +76,7 @@ const inactive = (v) =>
   [v.ISCANCELLED, v.ISOPTIONAL, v.ISDELETED].some(yes) || norm(v["@_ACTION"]) === "delete";
 // Read-only customer statement. No call to reserve(), record_payment() or a
 // bill allocator. One GUID can have many bill allocations or party credits.
-export function receiptHistory(vouchers, allowed, cashBank, period) {
+export function receiptHistory(vouchers, allowed, cashBank, period, onVerified) {
   const seen = new Set(),
     conflicts = new Set();
   const grouped = new Map();
@@ -88,7 +89,10 @@ export function receiptHistory(vouchers, allowed, cashBank, period) {
       continue;
     }
     if (seen.has(key)) {
-      if (JSON.stringify(v) !== JSON.stringify(grouped.get(key))) conflicts.add(key);
+      if (
+        JSON.stringify({ ...v, GUID: key }) !== JSON.stringify({ ...grouped.get(key), GUID: key })
+      )
+        conflicts.add(key);
       continue;
     }
     seen.add(key);
@@ -145,19 +149,21 @@ export function receiptHistory(vouchers, allowed, cashBank, period) {
       const id = allowed.get(l.name).id;
       perCustomer.set(id, (perCustomer.get(id) || 0) + l.amount);
     }
-    for (const [id, paise] of perCustomer) {
-      rows.push([
-        id,
-        date,
-        typeof v.VOUCHERNUMBER === "string" ? v.VOUCHERNUMBER.trim().slice(0, 160) : "",
-        paise,
-      ]);
-    }
+    const number = typeof v.VOUCHERNUMBER === "string" ? v.VOUCHERNUMBER.trim() : "";
+    onVerified?.(key, { date, number, fingerprint: receiptFingerprint(v), credits: perCustomer });
+    for (const [id, paise] of perCustomer) rows.push([id, date, number.slice(0, 160), paise, key]);
   }
   rows.sort((a, b) => b[1].localeCompare(a[1]) || b[2].localeCompare(a[2]));
-  return { from: period.from, limited: period.limited, held, rows };
+  // Keep four-field rows readable by already deployed dashboards.
+  return {
+    from: period.from,
+    limited: period.limited,
+    held,
+    guids: rows.map((r) => r[4]),
+    rows: rows.map((r) => r.slice(0, 4)),
+  };
 }
-export async function readPaid(cfg, allowed, to, send = post) {
+export async function readPaid(cfg, allowed, to, send = post, onVerified) {
   let start = cfg.booksFrom;
   if (start === undefined) {
     try {
@@ -238,5 +244,5 @@ export async function readPaid(cfg, allowed, to, send = post) {
       /* A missing cash/bank classification must not turn into money. */
     }
   }
-  return receiptHistory(raw, allowed, cashBank, period);
+  return receiptHistory(raw, allowed, cashBank, period, onVerified);
 }

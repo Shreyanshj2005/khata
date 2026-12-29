@@ -43,7 +43,7 @@ The Windows task KhataTallySync starts now and at subsequent logons. One connect
 
 ## Customer balances from Tally
 
-Deploy the web and desktop changes together. Existing setups 04 and 05 are sufficient. With customer import enabled, Khata Connect v1.4.2 reads ClosingBalance from each matched Sundry Debtor as of the current Indian date. This is the net balance including earlier history, independent of the voucher start date. A debit appears as Tally due, a credit appears as Tally advance and unreadable values are marked unavailable. Only INR is supported.
+Deploy the web and desktop changes together. Existing setups 04 and 05 are sufficient. With customer import enabled, Khata Connect v1.5 reads ClosingBalance from each matched Sundry Debtor as of the current Indian date. This is the net balance including earlier history, independent of the voucher start date. A debit appears as Tally due, a credit appears as Tally advance and unreadable values are marked unavailable. Only INR is supported.
 
 In preview, search for a customer and compare the amount with their Tally ledger. After resuming, an owner or admin can see the latest reading in Customers and the customer profile. The dashboard shows linked dues and advances separately. The connector and open pages each check every minute. The latest successful reading can still be displayed when a PC is offline. Check the timestamp.
 
@@ -61,11 +61,13 @@ Owners and admins can expand **Tally receipts** on the profile to see dates, vou
 
 ## Look up a missing receipt
 
-Use [Khata Connect for Windows](desktop/windows/BUILD.md) or the scheduled worker, one per shop. In v1.4.2 use **Preview sync** or **Check payments while paused**. Search **Payment check** by receipt number, reference or date. Include other voucher types to locate a Payment, Journal or custom voucher without posting it as customer money. The worker log shows receipts separately from sales.
+Use [Khata Connect for Windows](desktop/windows/BUILD.md) or the scheduled worker, one per shop. In v1.5 use **Preview sync** or **Check payments while paused**. Search **Payment check** by receipt number, reference or date. Include other voucher types to locate a Payment, Journal or custom voucher without posting it as customer money. The worker log shows receipts separately from sales.
 
 Open the newly extracted Windows application as the same Windows user. When a supported older connector is running, approve the update to pause that instance and switch to the new version. It checks the local instance and Windows process identity before closing it. A saved connection from the older release opens paused. Inspect the grouped reasons under **Sync diagnosis**. For import-only connections, edit the start date or cash and bank names while paused and preview again before resuming. Reconnecting is required to change two-way settings.
 
-The selected period needs to include the receipt and any missing original sale. Confirm the shop, active company, mapped debtor, bill allocation and exact cash or bank ledger. A completed check can have zero new records even when there are receipts already in Khata. A preview does not post payments. Check the individual receipt after syncing. On Account, advances, ambiguous references and split receipts remain for review. Never enter the same receipt again to clear a warning.
+The selected period needs to include the receipt and any missing original sale. Confirm the shop, active company, mapped debtor, bill allocation and exact cash or bank ledger. A completed check can have zero new records even when there are receipts already in Khata. A preview does not post payments. Check the individual receipt after syncing. With v1.5, **History ready** means the customer payment was verified in preview. **History saved** means the snapshot was published. These counts include eligible bill-linked receipts. **History only** covers verified receipts without a reference, On Account, advances and split credits. They do not adjust bills. Conflicting GUIDs and ambiguous bill links still need review.
+
+Open Dashboard → **Verified Tally payments** and search by customer, receipt number, amount or date. Each successful check rebuilds history from the source. One normalized voucher GUID can contribute once per credited customer. A corrected receipt replaces its earlier amount and a cancelled receipt drops out of this view. Existing posted transactions remain protected for separate reconciliation. No migration or journal reset is needed. Never enter the same receipt again to clear a warning.
 
 ## What transfers
 
@@ -73,7 +75,7 @@ The selected period needs to include the receipt and any missing original sale. 
 | --- | --- |
 | Khata → Tally | New INR sales as accounting vouchers plus linked receipts. Cash goes to the configured cash ledger. UPI and bank transfers go to the bank ledger. |
 | Tally → Khata | Standard Sales vouchers with a GUID, unique voucher number, one party debit and one New Ref. Import-only mode can match a separate New Ref when the linked debtor and the sales voucher in the same period identify one verified bill. Two-way mode requires the bill number as reference. Standard Receipt vouchers with one Agst Ref, one party credit and one mapped cash or bank debit. |
-| Review separately | Unknown ledgers, opening balances, Other payments, custom voucher types, credit notes, optional or cancelled vouchers, split allocations, foreign currencies, edits and deletions. |
+| Review separately | Unknown ledgers, opening balances, Other payments, custom voucher types, credit notes, optional or cancelled vouchers, bill-level allocation of split receipts, foreign currencies, edits and deletions. |
 
 The connector records the gross party amount. It does not create item lines, GST splits, inventories or new ledgers. Imported bills take the ledger credit period when supported, otherwise the configured creditDays. Bank receipts imported into Khata are classified as bank transfers. Do not enable outbound accounting-only sync for sales requiring tax or inventory detail. Do not enter the same receipt independently on both systems. Some same-day equal-amount receipts need review.
 

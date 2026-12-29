@@ -75,6 +75,38 @@ const blank = (v) =>
   (typeof v === "object" && !Array.isArray(v) && Object.keys(v).every((k) => k.startsWith("@_")));
 const nameKey = (v) => (typeof v === "string" ? v.trim().toLowerCase() : "");
 const entries = (v, k) => array(v[k + ".LIST"]).filter((x) => !blank(x));
+// Compare the two independent exports by actual signed ledger movements.
+// Bill allocations may be absent from the receipt history export.
+export function receiptFingerprint(v) {
+  const all = entries(v, "ALLLEDGERENTRIES");
+  const lines = all.length ? all : entries(v, "LEDGERENTRIES");
+  return JSON.stringify([
+    nameKey(v.PARTYLEDGERNAME),
+    lines
+      .map((l) =>
+        JSON.stringify([
+          nameKey(l.LEDGERNAME),
+          moneyPaise(l.AMOUNT),
+          // A sparse export may omit the flag. Never ignore a contradictory one.
+          /^(yes|no|true|false|0|1)$/i.test(l.ISDEEMEDPOSITIVE) &&
+            /^(yes|true|1)$/i.test(l.ISDEEMEDPOSITIVE) !== moneyPaise(l.AMOUNT) < 0,
+        ]),
+      )
+      .sort(),
+  ]);
+}
+function historyReason(lines) {
+  const credits = lines.filter((l) => moneyPaise(l.AMOUNT) > 0);
+  const allocations = credits.flatMap((l) => entries(l, "BILLALLOCATIONS"));
+  if (!allocations.length) return "No bill reference";
+  if (allocations.length > 1 || credits.length > 1) return "Multiple allocations or credits";
+  const kind = nameKey(allocations[0].BILLTYPE).replace(/\s+/g, " ");
+  if (!kind && blank(allocations[0].NAME)) return "No bill reference";
+  if (kind === "on account") return "On Account";
+  if (kind === "advance") return "Advance";
+  if (kind === "new ref") return "New reference";
+  return null;
+}
 export function voucherType(v) {
   const name = String(blank(v.VOUCHERTYPENAME) ? v["@_VCHTYPE"] || "" : v.VOUCHERTYPENAME).trim();
   return { sales: "Sales", receipt: "Receipt" }[name.toLowerCase()] || name;
@@ -161,7 +193,7 @@ export function unpack(doc, period) {
         )
           return sale
             ? "expected one New Ref. Check bill-wise details for this sale"
-            : "requires one Agst Ref against a bill. On Account, advances and split receipts need review";
+            : "bill posting requires one Agst Ref. Check the verified customer history separately";
         if (!(amount > 0) || money(alloc[0].AMOUNT) !== money(l.AMOUNT))
           return "check party amount, debit/credit sign and bill allocation amount";
         if (
@@ -181,6 +213,10 @@ export function unpack(doc, period) {
         date,
         ref,
         amount,
+        ...(!sale && {
+          fingerprint: receiptFingerprint(v),
+          historyReason: historyReason(lines),
+        }),
         valid: !reason,
         reason,
         dateOK,
