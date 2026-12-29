@@ -231,7 +231,7 @@
   <main>
     <header>
       <img alt="" src="data:image/png;base64,LOGO_DATA" />Khata Connect<small
-        >TALLYPRIME • v1.4.1</small
+        >TALLYPRIME • v1.4.2</small
       >
     </header>
     <article>
@@ -273,7 +273,7 @@
       <section id="results" hidden>
         <div id="info"></div>
         <div id="upgrade" class="panel" hidden>
-          v1.4.1 • Sync paused for review. Check the company, dates and ledgers. No payment will be
+          v1.4.2 • Sync paused for review. Check the company, dates and ledgers. No payment will be
           saved until you resume.
         </div>
         <section id="adjust" hidden>
@@ -286,6 +286,7 @@
           </details>
         </section>
         <button id="check" class="light" hidden>Check payments while paused</button>
+        <button class="light" id="jumpResume" hidden>Go to resume options</button>
         <div class="panel" id="summary"></div>
         <div id="reasons" class="panel warning" hidden></div>
         <section id="dues" hidden>
@@ -302,6 +303,10 @@
         <section id="payments" hidden>
           <h2>Payment check</h2>
           <div id="paymentStats"></div>
+          <small
+            >Payment check covers posting to individual bills. A verified receipt can count in Tally
+            paid even if its bill link needs review. Do not enter it twice.</small
+          >
           <div id="paymentSearch">
             <label for="query">Find a receipt, bill or date</label>
             <input
@@ -354,7 +359,8 @@
       val = (id) => el(id).value,
       show = (id, on) => (el(id).hidden = !on),
       put = (id, t) => (el(id).textContent = t);
-    const token = location.hash.slice(1) || sessionStorage.token;
+    const [freshToken, launchId] = location.hash.slice(1).split(".");
+    const token = freshToken || sessionStorage.token;
     if (token) sessionStorage.token = token;
     history.replaceState(null, "", "/");
     let mode = "",
@@ -568,7 +574,9 @@
         put(
           "note",
           s.paused
-            ? "Resume when you are ready."
+            ? s.upgrading && !s.draft
+              ? "Choose Check payments while paused to preview before resuming."
+              : "Verify the amounts before resuming. Sync now appears after you resume."
             : (s.fault
                 ? "Check Tally and internet. Automatic checks will continue. "
                 : "Checks every minute. You can close this tab. ") +
@@ -578,6 +586,7 @@
         );
         show("pause", !s.paused);
         show("sync", !s.upgrading || !!s.draft);
+        show("jumpResume", paused && (!s.upgrading || !!s.draft));
         put(
           "sync",
           s.paused
@@ -601,7 +610,11 @@
       try {
         const response = await fetch("/api", {
           method: "POST",
-          headers: { "X-Khata": token, "Content-Type": "application/json" },
+          headers: {
+            "X-Khata": token,
+            "Content-Type": "application/json",
+            ...(action === "initial" && launchId ? { "X-Khata-Launch": launchId } : {}),
+          },
           body: JSON.stringify({
             action: action === "initial" ? "status" : action,
             ...p,
@@ -638,6 +651,9 @@
         ),
         push: el("push").checked,
       });
+    };
+    el("jumpResume").onclick = () => {
+      el("sync").scrollIntoView({ block: "center" });
     };
     el("connect").onclick = () =>
       call("connect", {

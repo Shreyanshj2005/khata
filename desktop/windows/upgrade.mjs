@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-export const release = "1.4.1";
+export const release = "1.4.2";
 export const proof = (secret, nonce) => createHmac("sha256", secret).update(nonce).digest("hex");
 
 // A second launch used to open the old UI regardless of which binary was running.
@@ -10,7 +10,7 @@ export async function existingInstance(os, origin, secret, request = fetch) {
   const get = async (path, opts = {}) => {
     const res = await request(origin + path, {
       redirect: "error",
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(path === "/api" ? 60000 : 12000),
       ...opts,
     });
     if (!res.ok) throw Error("instance unreachable");
@@ -24,10 +24,14 @@ export async function existingInstance(os, origin, secret, request = fetch) {
   }
   const version = await verify();
   if (version === release) {
-    os.open(origin + "/#" + secret);
+    await get("/open", {
+      method: "POST",
+      headers: { Origin: origin, "X-Khata": secret },
+    });
     return "opened";
   }
-  if (version && !["1.2", "1.3", "1.4"].includes(version)) throw Error("different version");
+  if (version && !["1.2", "1.3", "1.4", "1.4.1"].includes(version))
+    throw Error("different version");
   const page = await (await get("/")).text();
   if (
     !page.includes("<title>Khata Connect</title>") ||
@@ -39,6 +43,7 @@ export async function existingInstance(os, origin, secret, request = fetch) {
   )
     throw Error("not a supported legacy build");
   if (!os.confirmUpdate()) return "cancelled";
+  os.showProgress?.();
   const owner = os.legacyOwner();
   const action = async (action) =>
     (

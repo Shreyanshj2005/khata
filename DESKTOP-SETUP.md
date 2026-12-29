@@ -43,7 +43,7 @@ The Windows task KhataTallySync starts now and at subsequent logons. One connect
 
 ## Customer balances from Tally
 
-Deploy the web and desktop changes together. Existing setups 04 and 05 are sufficient. With customer import enabled, Khata Connect v1.4.1 reads ClosingBalance from each matched Sundry Debtor as of the current Indian date. This is the net balance including earlier history, independent of the voucher start date. A debit appears as Tally due, a credit appears as Tally advance and unreadable values are marked unavailable. Only INR is supported.
+Deploy the web and desktop changes together. Existing setups 04 and 05 are sufficient. With customer import enabled, Khata Connect v1.4.2 reads ClosingBalance from each matched Sundry Debtor as of the current Indian date. This is the net balance including earlier history, independent of the voucher start date. A debit appears as Tally due, a credit appears as Tally advance and unreadable values are marked unavailable. Only INR is supported.
 
 In preview, search for a customer and compare the amount with their Tally ledger. After resuming, an owner or admin can see the latest reading in Customers and the customer profile. The dashboard shows linked dues and advances separately. The connector and open pages each check every minute. The latest successful reading can still be displayed when a PC is offline. Check the timestamp.
 
@@ -61,7 +61,7 @@ Owners and admins can expand **Tally receipts** on the profile to see dates, vou
 
 ## Look up a missing receipt
 
-Use [Khata Connect for Windows](desktop/windows/BUILD.md) or the scheduled worker, one per shop. In v1.4.1 use **Preview sync** or **Check payments while paused**. Search **Payment check** by receipt number, reference or date. Include other voucher types to locate a Payment, Journal or custom voucher without posting it as customer money. The worker log shows receipts separately from sales.
+Use [Khata Connect for Windows](desktop/windows/BUILD.md) or the scheduled worker, one per shop. In v1.4.2 use **Preview sync** or **Check payments while paused**. Search **Payment check** by receipt number, reference or date. Include other voucher types to locate a Payment, Journal or custom voucher without posting it as customer money. The worker log shows receipts separately from sales.
 
 Open the newly extracted Windows application as the same Windows user. When a supported older connector is running, approve the update to pause that instance and switch to the new version. It checks the local instance and Windows process identity before closing it. A saved connection from the older release opens paused. Inspect the grouped reasons under **Sync diagnosis**. For import-only connections, edit the start date or cash and bank names while paused and preview again before resuming. Reconnecting is required to change two-way settings.
 

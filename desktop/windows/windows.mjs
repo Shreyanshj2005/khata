@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 export const home = join(process.env.LOCALAPPDATA, "KhataConnect");
 fs.mkdirSync(home, { recursive: true });
 const file = join(home, "account.dat"),
@@ -66,13 +66,87 @@ $s.Save()`
 export function forget() {
   for (const p of [file, file + ".tmp"]) fs.rmSync(p, { force: true });
 }
-export function open(url) {
-  ps("Start-Process -FilePath ([Console]::In.ReadToEnd())", url);
+export function open(url, target) {
+  // Pass the fragment on stdin. Never put it in a diagnostic message.
+  const params = {
+    default: "Start-Process -FilePath $url",
+    edge: String.raw`$rel='Microsoft\Edge\Application\msedge.exe'`,
+    chrome: String.raw`$rel='Google\Chrome\Application\chrome.exe'`,
+  };
+  if (!Object.hasOwn(params, target)) throw Error("Unknown browser");
+  const start =
+    target === "default"
+      ? ""
+      : `
+$paths = @($env:ProgramFiles, \${env:ProgramFiles(x86)}) | Where-Object { $_ }
+foreach ($dir in $paths) {
+  $browser = Join-Path $dir $rel
+  if (Test-Path -LiteralPath $browser -PathType Leaf) {
+    Start-Process -FilePath $browser -ArgumentList @('--new-window', $url)
+    exit 0
+  }
 }
-export function alertUser() {
-  ps(
-    "Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('Cannot start Khata Connect. Check whether another copy is open or port 47863 is in use.','Khata Connect')",
-  );
+throw 'Browser unavailable'`;
+  ps("$url=[Console]::In.ReadToEnd();" + params[target] + start, url, 9000);
+}
+export function showProgress() {
+  // An advisory window only. Do not block the handoff while it is visible.
+  try {
+    const ui = spawn(
+      join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "(New-Object -ComObject WScript.Shell).Popup('Waiting for the current check to finish. Keep Tally open. Khata Connect will open a browser window for preview.',6,'Khata Connect is updating',4160) | Out-Null",
+      ],
+      { windowsHide: true, stdio: "ignore" },
+    );
+    ui.on("error", () => {});
+    ui.unref();
+  } catch {
+    // An unavailable notification must not abort an otherwise safe update.
+  }
+}
+export function browserError() {
+  notice("B1");
+}
+export function notice(code) {
+  const message = {
+    B1: "The browser did not confirm opening. Start Edge or Chrome, then double-click the same KhataConnect.exe once. Keep Tally open.",
+    B2: "Could not open the browser. Check your Windows default browser and reopen Khata Connect.",
+    S1: "Windows could not start your saved shop. Use the same Windows account and check that LocalAppData is writable. Do not delete the saved files.",
+    U1: "Could not complete the update. Leave Tally open. If Khata Connect is still running, pause sync and wait for the current check to finish. Try the new file again. Do not disconnect.",
+  }[code];
+  if (!message) return;
+  const command = `(New-Object -ComObject WScript.Shell).Popup('${message}',120,'Khata Connect v1.4.2 - ${code}',4144) | Out-Null`;
+  const fallback = () => {
+    try {
+      const path = join(home, "Startup-help.txt");
+      fs.writeFileSync(path, "Khata Connect v1.4.2 - " + code + "\r\n" + message);
+      const help = spawn(join(system, "System32", "notepad.exe"), [path], { stdio: "ignore" });
+      help.on("error", () => {});
+      help.unref();
+    } catch {
+      /* The Windows profile may be unavailable. */
+    }
+  };
+  try {
+    if (code.startsWith("B")) {
+      const dialog = spawn(
+        join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+        ["-NoProfile", "-NonInteractive", "-Command", command],
+        { windowsHide: true, stdio: "ignore" },
+      );
+      dialog.on("error", fallback);
+      dialog.on("exit", (status) => {
+        if (status !== 0) fallback();
+      });
+      dialog.unref();
+    } else ps(command, "", 125000);
+  } catch {
+    fallback();
+  }
 }
 
 // Only the authenticated legacy connector's exact listener can be retired.
@@ -102,14 +176,10 @@ export function confirmUpdate() {
   return (
     ps(
       `Add-Type -AssemblyName PresentationFramework
-$reply=[System.Windows.MessageBox]::Show('Update Khata Connect to v1.4.1? The old connector will pause and close. Your saved shop and login will stay on this PC. Existing automatic shortcuts will use v1.4.1. Sync stays paused for a preview. TallyPrime will stay open.', 'Khata Connect update', 'YesNo','Question','No')
+$reply=[System.Windows.MessageBox]::Show('Update Khata Connect to v1.4.2? The old connector will pause and close. Your saved shop and login will stay on this PC. Existing automatic shortcuts will use v1.4.2. Sync stays paused for a preview. TallyPrime will stay open.', 'Khata Connect update', 'YesNo','Question','No')
 [Console]::Write($reply.ToString())`,
       "",
       180000,
     ).trim() === "Yes"
   );
-}
-export function updateError() {
-  ps(`Add-Type -AssemblyName PresentationFramework
-[System.Windows.MessageBox]::Show('Could not safely switch to v1.4.1. Wait for any sync to finish. Pause the old connector, close just KhataConnect.exe in Task Manager and reopen this new file. Leave TallyPrime running.','Khata Connect update')`);
 }

@@ -1,4 +1,16 @@
-KHATA CONNECT v1.4.1   |   Windows x64   |   TallyPrime
+KHATA CONNECT v1.4.2   |   Windows x64   |   TallyPrime
+
+AFTER CLICKING YES
+
+Keep Tally open. Wait for the existing check to finish. The connector
+opens a browser. It tries a new Edge or Chrome window if needed. If the
+page is already open, check Alt + Tab. Do not share the browser address.
+If no window opens, check the message on screen and share just the code.
+B1 or B2  Open Edge or Chrome, then run this same EXE again once.
+U1        The previous connector could not be safely updated. Wait until
+          its sync is idle, pause it, and retry with this EXE.
+S1        Check the Windows user and folder permissions with your admin.
+Do not remove your saved account, close Tally or start a second sync.
 
 CHECK CUSTOMER PAYMENTS AND BALANCES
 
@@ -42,7 +54,7 @@ UPDATE AN EXISTING SHOP
    If the old connector is detected, choose Yes to update. The update checks
    the running connector, confirms it is idle, and closes only that connector.
    Your saved login and shop are kept. If you had automatic startup, the
-   installed copy is updated. Look for v1.4.1 in the NEW browser tab.
+   installed copy is updated. Look for v1.4.2 in the NEW browser tab.
 3. The new version opens a paused preview for the existing connection.
    Review the shop, company and starting date. Include both the sale date
    and the receipt date for any bill missing from Khata.
@@ -98,7 +110,7 @@ FRESH SETUP
 You may close the browser tab. The app checks every minute while the PC is awake
 and signed in. Reopen Khata Connect for status, pause, resume or disconnect.
 Disconnect removes the saved session and shortcuts. Existing records remain.
-To change shops, disconnect and run v1.4.1 again. For dates or bank mapping, pause first.
+To change shops, disconnect and run v1.4.2 again. For dates or bank mapping, pause first.
 The installed copy stays in %LOCALAPPDATA%\KhataConnect after disconnect.
 
 Supported records include Sundry Debtors, eligible credit sales and receipts

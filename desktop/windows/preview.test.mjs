@@ -70,7 +70,7 @@ test("packaged connector searches past 699 sales and previews while paused", asy
     await until(() => !el("payments").hidden && !el("approve").hidden);
     assert.match(el("summary").textContent, /Sales read: 699/);
     assert.match(el("reasons").textContent, /699 × Sales without ledger lines/);
-    assert.match(window.document.querySelector("header").textContent, /v1\.4\.1/);
+    assert.match(window.document.querySelector("header").textContent, /v1\.4\.2/);
     assert.match(el("paymentStats").textContent, /Receipts read: 1.*Review: 1/);
     assert.match(el("paymentList").textContent, /Receipt R-7.*3689.*On Account/);
     el("query").value = "20/12/2025";
@@ -119,6 +119,8 @@ test("packaged connector searches past 699 sales and previews while paused", asy
     el("check").click();
     await until(() => el("summary").textContent.includes("Preview only"));
     assert.equal(el("title").textContent, "Sync paused");
+    assert.equal(el("jumpResume").hidden, false);
+    assert.equal(el("sync").textContent, "Save settings & resume sync");
     assert.match(el("paymentList").textContent, /Receipt R-7/);
     for (const name of ["written", "imported"]) assert.equal(fs.existsSync(join(dir, name)), false);
     el("checkBank").value = "Unreviewed";
@@ -129,6 +131,8 @@ test("packaged connector searches past 699 sales and previews while paused", asy
     el("sync").click();
     await until(() => el("info").textContent.includes("Sample Bank") && el("check").hidden);
     assert.match(el("info").textContent, /2025-04-01/);
+    assert.equal(el("jumpResume").hidden, true);
+    assert.equal(el("sync").textContent, "Sync now");
   } finally {
     window?.close();
     child.kill();

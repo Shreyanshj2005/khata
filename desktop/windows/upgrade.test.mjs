@@ -52,10 +52,17 @@ function legacy(opt = {}) {
       });
     if (path === "/")
       return new Response(
-        ["1.2", "1.3", "1.4"].includes(opt.version)
+        ["1.2", "1.3", "1.4", "1.4.1"].includes(opt.version)
           ? "<title>Khata Connect</title>TALLYPRIME • v" + opt.version
           : "<title>Khata Connect</title>Review details (up to 100 entries)",
       );
+    if (path === "/open") {
+      assert.equal(init.method, "POST");
+      assert.equal(init.headers.Origin, origin);
+      assert.equal(init.headers["X-Khata"], secret);
+      events.push("opened");
+      return new Response("Opening");
+    }
     assert.equal(path, "/api");
     assert.equal(init.headers.Origin, origin);
     assert.equal(init.headers["X-Khata"], secret);
@@ -192,4 +199,55 @@ test("scheduled retries recover from disconnection and never overlap a running c
   assert.equal(app.view().fault, "");
   assert.equal(app.view().report.summary, "recovered");
   assert.equal(app.view().busy, false);
+});
+
+import { launcher } from "./launch.mjs";
+test("upgrades both v1.4 and v1.4.1 to a paused preview", async () => {
+  for (const version of ["1.4", "1.4.1"]) {
+    const old = legacy({ version });
+    assert.equal(await old.start(), "replace");
+    assert.equal(old.state.paused, true);
+    assert.equal(old.state.tokens.local, "test");
+  }
+});
+test("a silent default launch retries with Edge, stale tabs cannot acknowledge it", async () => {
+  const calls = [];
+  const os = {
+    open(url, target) {
+      calls.push(target);
+      assert.equal(new URL(url).origin, origin);
+      const id = new URL(url).hash.split(".")[1];
+      assert.match(id, /^[a-f0-9]{32}$/);
+      panel.acknowledge(target === "edge" ? id : "stale");
+    },
+    browserError() {
+      calls.push("error");
+    },
+  };
+  const panel = launcher(os, origin, secret, 15);
+  await Promise.all([panel.open(), panel.open()]);
+  assert.deepEqual(calls, ["default", "edge"]);
+});
+test("failed launches are visible and a second click can open the same running connector", async () => {
+  let fail = true;
+  const calls = [];
+  const panel = launcher(
+    {
+      open(url, target) {
+        calls.push(target);
+        if (fail) throw Error("missing browser");
+        panel.acknowledge(url.split(".").at(-1));
+      },
+      browserError() {
+        calls.push("error");
+      },
+    },
+    origin,
+    secret,
+    15,
+  );
+  await panel.open();
+  fail = false;
+  await panel.open();
+  assert.deepEqual(calls, ["default", "edge", "chrome", "error", "default"]);
 });
