@@ -163,6 +163,18 @@ export function storeFor(db, cfg) {
       );
     },
     async inbound(r, customer, bill, request) {
+      // Unallocated receipts are saved exclusively through saveDues().
+      // Reject a misrouted history row even if a caller supplies a bill ID.
+      if (
+        cfg.preview ||
+        !cfg.pull ||
+        !r.valid ||
+        !customer ||
+        !r.guid ||
+        !request ||
+        (r.type !== "Sales" && (r.type !== "Receipt" || !bill || !r.ref || r.historyReason))
+      )
+        throw Error("Cannot post an unverified voucher or an unallocated receipt");
       const common = {
         p_business_id: business_id,
         p_customer_id: customer,

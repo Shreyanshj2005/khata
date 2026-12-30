@@ -25,6 +25,13 @@ test("packaged connector searches past 699 sales and previews while paused", asy
       ) +
       voucher("Payment", "PAY-9"),
   );
+  // A single-entry Receipt with Cash as Account. Tally initially
+  // returns just its header, including on the filtered history query.
+  const xml = fs.readFileSync(join(dir, "vouchers.xml"), "utf8");
+  const detail = `<LEDGERENTRIES.LIST><LEDGERNAME>Cash</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-30000.00</AMOUNT></LEDGERENTRIES.LIST>
+    <LEDGERENTRIES.LIST><LEDGERNAME>Sample Customer</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>30000.00</AMOUNT></LEDGERENTRIES.LIST>`;
+  fs.writeFileSync(join(dir, "details.xml"), detail);
+  const cash = voucher("Receipt", "4358", "<PARTYLEDGERNAME>Cash</PARTYLEDGERNAME><!--details-->");
   const child = spawn(
     process.execPath,
     ["--import", "./simulate.mjs", process.env.KHATA_TEST_APP || "dist/app.cjs", "--background"],
@@ -70,7 +77,7 @@ test("packaged connector searches past 699 sales and previews while paused", asy
     await until(() => !el("payments").hidden && !el("approve").hidden);
     assert.match(el("summary").textContent, /Sales read: 699/);
     assert.match(el("reasons").textContent, /699 × Sales without ledger lines/);
-    assert.match(window.document.querySelector("header").textContent, /v1\.5/);
+    assert.match(window.document.querySelector("header").textContent, /v1\.5\.1/);
     assert.match(
       el("paymentStats").textContent,
       /Receipts read: 1.*History ready: 1.*History only: 1.*Review: 0/,
@@ -122,6 +129,34 @@ test("packaged connector searches past 699 sales and previews while paused", asy
     await until(() => el("dueTitle").textContent.includes("Tally balances saved"));
     assert.deepEqual(JSON.parse(stored()).history, JSON.parse(before).history);
     assert.equal(el("error").textContent, "");
+    // Change the source between polls, as on a PC upgrading from v1.5.
+    fs.writeFileSync(join(dir, "vouchers.xml"), xml + cash);
+    for (let run = 0; run < 2; run++) {
+      const last = JSON.parse(stored()).checkedAt;
+      el("sync").click();
+      await until(
+        () =>
+          !el("sync").disabled &&
+          JSON.parse(stored()).checkedAt !== last &&
+          el("paymentStats").textContent.includes("History saved: 2"),
+      );
+      el("query").value = "4358";
+      el("query").dispatchEvent(new window.Event("input"));
+      assert.match(
+        el("paymentList").textContent,
+        /Receipt 4358.*HISTORY SAVED.*No bill reference.*Sample Customer.*30,000.00/,
+      );
+      const snap = JSON.parse(stored());
+      assert.equal(snap.entries[0][1], 125050);
+      assert.equal(snap.history.rows.length, 2);
+      assert.deepEqual(
+        snap.history.rows.filter((r) => r[2] === "4358"),
+        [[snap.entries[0][0], "2025-12-20", "4358", 3000000]],
+      );
+      assert.equal(fs.existsSync(join(dir, "unexpected-post")), false);
+    }
+    el("query").value = "R-7";
+    el("query").dispatchEvent(new window.Event("input"));
     el("pause").click();
     await until(() => !el("check").hidden);
     for (const name of ["written", "imported"]) fs.rmSync(join(dir, name), { force: true });

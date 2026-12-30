@@ -33,6 +33,9 @@ export async function sync(cfg, store, remote, send, allowed, receiptIndex) {
     done = [];
   const names = group(customers, (c) => c.name),
     ids = new Map(customers.map((c) => [c.id, c.name]));
+  // A just-imported customer may not yet appear in the customer list.
+  // Use the verified shop link for display only, never for bill matching.
+  const historyNames = new Map(Array.from(allowed?.values() ?? [], (c) => [c.id, c.name]));
   const byNumber = group(bills, (b) => b.bill_number);
   const seen = new Map(journal.map((r) => [r.doc_key, r]));
   const receiptKeys = group(
@@ -193,7 +196,10 @@ export async function sync(cfg, store, remote, send, allowed, receiptIndex) {
           date: r.date,
           ref: status === "history" ? "" : r.ref || "",
           ...(verified && {
-            history: Array.from(verified.credits, ([id, paise]) => ({ name: ids.get(id), paise })),
+            history: Array.from(verified.credits, ([id, paise]) => ({
+              name: ids.get(id) ?? historyNames.get(id),
+              paise,
+            })),
           }),
           status,
           reason,
@@ -232,8 +238,24 @@ export async function sync(cfg, store, remote, send, allowed, receiptIndex) {
     }
     // A verified customer credit is independent of bill posting. It already
     // belongs to the replaceable snapshot, never reserve it or invent a bill.
-    if (!r.valid && cfg.pull && verified && r.historyReason && !receiptKeys(r.guid).length) {
-      record("history", r.historyReason + " · No bill adjusted");
+    if (
+      !r.valid &&
+      cfg.pull &&
+      r.historyReason &&
+      receiptIndex &&
+      !r.missingLines &&
+      r.guid &&
+      r.dateOK
+    ) {
+      if (receiptKeys(r.guid).length) {
+        review("receipt changed after bill import. Reconcile the original bill");
+      } else if (verified) {
+        record("history", r.historyReason + " · No bill adjusted");
+      } else {
+        review(
+          "customer payment could not be verified or saved. Check the linked debtor, cash or bank ledger and history status",
+        );
+      }
       continue;
     }
     if (!r.valid) {

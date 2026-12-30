@@ -20,6 +20,8 @@ globalThis.fetch = async (req, opts = {}) => {
     path = u.pathname,
     method = opts.method || req.method || "GET";
   if (u.hostname === "127.0.0.1") {
+    if (!opts.body.includes("<TALLYREQUEST>Export</TALLYREQUEST>"))
+      fs.writeFileSync(join(dir, "unexpected-post"), "Tally import");
     const id = fs.readFileSync(join(dir, "ready"), "utf8");
     const body = opts.body.includes("KhataCompanies")
       ? '<COMPANY NAME="Gupta Retail"><GUID>' +
@@ -30,7 +32,16 @@ globalThis.fetch = async (req, opts = {}) => {
           ? ""
           : '<LEDGER NAME="Sample Customer"><GUID>TEST01</GUID><CLOSINGBALANCE TYPE="Amount">-1250.50</CLOSINGBALANCE></LEDGER>'
         : fs.existsSync(join(dir, "vouchers.xml"))
-          ? fs.readFileSync(join(dir, "vouchers.xml"), "utf8")
+          ? fs
+              .readFileSync(join(dir, "vouchers.xml"), "utf8")
+              .replace(
+                "<!--details-->",
+                opts.body.includes("AllLedgerEntries")
+                  ? ""
+                  : fs.existsSync(join(dir, "details.xml"))
+                    ? fs.readFileSync(join(dir, "details.xml"), "utf8")
+                    : "",
+              )
           : "";
     return new Response(
       "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION>" +
@@ -56,15 +67,29 @@ globalThis.fetch = async (req, opts = {}) => {
       { guid: "TEST01", action: "Create", id: body.p_preview ? null : user.id },
     ]);
   }
-  if (
-    path.endsWith("/khata_tally_journal") &&
-    u.searchParams.get("doc_key")?.startsWith("eq.snapshot:")
-  )
-    return Response.json(null);
-  if (path.endsWith("/khata_tally_journal") && method === "POST") {
-    const row = JSON.parse(opts.body);
-    if (row.doc_key === "snapshot:customer-dues:v1")
+  if (path.endsWith("/rpc/record_payment") || path.endsWith("/rpc/create_bill_entry"))
+    fs.writeFileSync(join(dir, "unexpected-post"), "Bill posting");
+  if (path.endsWith("/khata_tally_journal")) {
+    const key = "snapshot:customer-dues:v1";
+    const file = join(dir, "snapshot.json");
+    const current = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+    const eq = (field, value) => u.searchParams.get(field) === "eq." + value;
+    if (method === "GET" && eq("doc_key", key)) return Response.json(current);
+    if (method === "POST" || method === "PATCH") {
+      const row = JSON.parse(opts.body);
+      const update = method === "PATCH";
+      if (
+        update
+          ? !current ||
+            !["business_id", "doc_key", "signature", "updated_at"].every((k) => eq(k, current[k]))
+          : current || row.doc_key !== key || row.business_id !== user.id
+      )
+        return Response.json({ message: "unexpected journal write" }, { status: 409 });
+      fs.writeFileSync(file, JSON.stringify({ ...current, ...row }));
       fs.writeFileSync(join(dir, "dues.json"), row.detail);
+      fs.writeFileSync(join(dir, "written"), "1");
+      return Response.json({ doc_key: key });
+    }
   }
   if (method !== "GET") fs.writeFileSync(join(dir, "written"), "1");
   if (path.endsWith("/khata_tally_status"))

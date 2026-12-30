@@ -1,4 +1,4 @@
-KHATA CONNECT v1.5   |   Windows x64   |   TallyPrime
+KHATA CONNECT v1.5.1   |   Windows x64   |   TallyPrime
 
 AFTER CLICKING YES
 
@@ -54,7 +54,7 @@ UPDATE AN EXISTING SHOP
    If the old connector is detected, choose Yes to update. The update checks
    the running connector, confirms it is idle, and closes only that connector.
    Your saved login and shop are kept. If you had automatic startup, the
-   installed copy is updated. Look for v1.5 in the NEW browser tab.
+   installed copy is updated. Look for v1.5.1 in the NEW browser tab.
 3. The new version opens a paused preview for the existing connection.
    Review the shop, company and starting date. Include both the sale date
    and the receipt date for any bill missing from Khata.
@@ -62,6 +62,8 @@ UPDATE AN EXISTING SHOP
    After any edit click Check payments while paused.
 4. Look at Sync diagnosis and Payment check. Search by voucher number,
    bill reference or date (DD/MM/YYYY). Include other voucher types if needed.
+   For a cash receipt, check the customer under Particulars and the
+   amount. A reference is only needed to adjust an individual bill.
    HISTORY READY means a verified customer payment in preview.
    HISTORY SAVED means the payment is in the web snapshot.
    Search Dashboard > Verified Tally payments by customer or receipt number.
@@ -113,7 +115,7 @@ FRESH SETUP
 You may close the browser tab. The app checks every minute while the PC is awake
 and signed in. Reopen Khata Connect for status, pause, resume or disconnect.
 Disconnect removes the saved session and shortcuts. Existing records remain.
-To change shops, disconnect and run v1.5 again. For dates or bank mapping, pause first.
+To change shops, disconnect and run v1.5.1 again. For dates or bank mapping, pause first.
 The installed copy stays in %LOCALAPPDATA%\KhataConnect after disconnect.
 
 Supported records include Sundry Debtors, eligible credit sales and receipts

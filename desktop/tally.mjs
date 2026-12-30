@@ -139,10 +139,10 @@ export function unpack(doc, period) {
       const all = entries(v, "ALLLEDGERENTRIES");
       const lines = all.length ? all : entries(v, "LEDGERENTRIES");
       // A single-entry receipt can name the cash/bank in its header.
-      // Only a unique allocated credit can override that header. A sale
-      // without a header must have one allocated debit and still pass debtor mapping.
-      const candidates = lines.filter(
-        (x) => money(x.AMOUNT) * (sale ? -1 : 1) > 0 && entries(x, "BILLALLOCATIONS").length,
+      // The credited ledger in Particulars identifies the customer even
+      // without an allocation. Bill posting still requires a full Agst Ref.
+      const candidates = lines.filter((x) =>
+        sale ? money(x.AMOUNT) < 0 && entries(x, "BILLALLOCATIONS").length : money(x.AMOUNT) > 0,
       );
       const canInfer = sale
         ? !headerParty
@@ -290,7 +290,10 @@ export async function readVouchers(cfg, to, send = post) {
     const other = matches.get(row.guid);
     if (
       seen.get(row.guid) !== 1 ||
-      !other?.valid ||
+      !other ||
+      // A complete receipt can be useful for history without being bill-postable.
+      // Its credits still have to match the independent paid.mjs verification.
+      (!other.valid && !(other.type === "Receipt" && other.historyReason && !other.missingLines)) ||
       !other.active ||
       other.number !== row.number ||
       other.type !== row.type ||

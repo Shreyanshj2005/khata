@@ -1114,3 +1114,49 @@ test("failed publication, changed credits across reads and previously posted bil
   });
   assert.match(prior.report.summary, /History saved: 1.*History only: 0.*Review: 1/);
 });
+
+import { storeFor } from "./store.mjs";
+test("Cash in Account and debtor in Particulars are parsed without inventing a bill, even from the alternate view", async () => {
+  const v = batchReceipt(0);
+  const header = { ...v };
+  delete header["ALLLEDGERENTRIES.LIST"];
+  const detail = { ...header, "LEDGERENTRIES.LIST": v["ALLLEDGERENTRIES.LIST"] };
+  for (const first of [header, v]) {
+    const { rows } = await readVouchers(cfg, period.to, async (_cfg, q) =>
+      voucherDoc([q.includes("KhataVouchers") ? first : detail]),
+    );
+    const [r] = rows;
+    assert.equal(r.party, "Ram & Co");
+    assert.equal(r.ledger, "Cash");
+    assert.equal(r.amount, 30000);
+    assert.equal(r.ref, undefined);
+    assert.equal(r.historyReason, "No bill reference");
+    assert.equal(r.valid, false);
+    const store = storeFor({ rpc: assert.fail }, cfg);
+    for (const bill of [null, b.id])
+      await assert.rejects(store.inbound(r, "customer", bill, "request"), /unallocated receipt/);
+  }
+  const { rows } = await readVouchers(cfg, period.to, async (_cfg, q) =>
+    voucherDoc([q.includes("KhataVouchers") ? header : { ...detail, VOUCHERNUMBER: "different" }]),
+  );
+  assert.equal(rows[0].missingLines, true);
+});
+test("the database adapter only posts a verified allocated payment when a bill ID is present", async () => {
+  const calls = [];
+  const db = {
+    rpc: async (name, args) => {
+      calls.push([name, args]);
+      return { error: null };
+    },
+  };
+  const r = singleEntry("Cash");
+  await assert.rejects(storeFor(db, cfg).inbound(r, "customer", null, "request"), /unallocated/);
+  await assert.rejects(
+    storeFor(db, { ...cfg, preview: true }).inbound(r, "customer", b.id, "request"),
+    /unallocated/,
+  );
+  await storeFor(db, cfg).inbound(r, "customer", b.id, "request");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "record_payment");
+  assert.equal(calls[0][1].p_bill_id, b.id);
+});
