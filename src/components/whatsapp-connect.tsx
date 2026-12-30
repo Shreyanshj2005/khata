@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, MessageCircle } from "lucide-react";
+import { CheckCircle2, Loader2, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,12 +22,22 @@ export function WhatsappConnect({
   initialNumber?: string;
 }) {
   const request = useServerFn(embeddedSignupFn);
+  const [confirmed, setConfirmed] = useState("");
   const [stage, setStage] = useState<Step>("ready");
   const [number, setNumber] = useState(initialNumber ? "+" + initialNumber : "");
   const [photo, setPhoto] = useState(initialPhoto);
   const [error, setError] = useState("");
   const [showRetry, setShowRetry] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Refresh the persisted status even if checking or submitting the template
+  // takes longer than the hosting provider's response deadline.
+  useEffect(() => {
+    if (stage !== "saving") return;
+    const timer = window.setInterval(() => {
+      void refresh().catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [stage, refresh]);
   const phoneInput = useRef<HTMLInputElement>(null);
   const busy = stage !== "ready";
   useEffect(() => {
@@ -96,7 +106,11 @@ export function WhatsappConnect({
       });
       if (active.current !== controller) return;
       if (!("ok" in result)) throw Error("Please retry Meta sign-in.");
-      if (!result.ok) throw Error(result.error);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setConfirmed("+" + expectedNumber);
       if ("warning" in result && result.warning) toast.warning(result.warning);
       else
         toast.success(
@@ -106,18 +120,40 @@ export function WhatsappConnect({
         );
     } catch (e) {
       if (active.current === controller)
-        setError(e instanceof Error ? e.message : "Could not connect. Try again.");
+        setError(
+          e instanceof Error && !stageReachedServer
+            ? e.message
+            : "We couldn’t confirm the result. Tap Check connection before signing in again.",
+        );
     } finally {
+      // The number may already be visible and this form unmounted before
+      // the template check ends. Still refresh this shop's cached result.
+      if (stageReachedServer)
+        await refresh().catch(() => {
+          if (active.current === controller)
+            setError("Refresh this page to check your connection.");
+        });
       if (active.current === controller) {
-        if (stageReachedServer)
-          await refresh().catch(() => setError("Refresh this page to check your connection."));
-        if (active.current === controller) {
-          active.current = null;
-          setStage("ready");
-        }
+        active.current = null;
+        setStage("ready");
       }
     }
   }
+  if (confirmed)
+    return (
+      <div
+        role="status"
+        className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
+      >
+        <p className="flex items-center gap-2 font-semibold">
+          <CheckCircle2 className="size-5" />
+          WhatsApp connected · {confirmed}
+        </p>
+        <p className="mt-1">
+          Your number is saved. Tap Check connection to refresh reminder status.
+        </p>
+      </div>
+    );
   return (
     <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-3">
       <h3 className="font-semibold text-sm">Connect your shop’s WhatsApp Business number</h3>
@@ -175,8 +211,8 @@ export function WhatsappConnect({
             </p>
           )}
           <p className="text-sm text-muted-foreground">
-            Sign in with the Facebook account that manages your shop. Select the same number,
-            confirm in WhatsApp Business and click <strong>Finish</strong>.
+            Use the shop’s Facebook admin account. Choose this same number and confirm on your
+            phone. Tap <strong>Finish</strong>, then return here and wait for the green tick.
           </p>
           <Button type="submit" disabled={!setup.data || busy} className="w-full sm:w-auto">
             {busy ? (
@@ -204,9 +240,9 @@ export function WhatsappConnect({
             {stage === "saving"
               ? "Checking your number and preparing the reminder template. Keep this page open."
               : stage === "finish"
-                ? "Return to the Facebook window and click Finish. Closing it can interrupt setup."
+                ? "Tap Finish in Facebook. If you already did, keep this tab open while Facebook returns confirmation."
                 : stage === "number"
-                  ? "Waiting for Facebook to confirm your number. Complete verification in WhatsApp Business."
+                  ? "Facebook sign-in received. Khata is checking the shop number. Keep this tab open."
                   : "Continue in the Facebook window. Keep WhatsApp Business open on your phone."}
           </p>
           {stage === "meta" && showRetry && (

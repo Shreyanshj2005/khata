@@ -12,7 +12,11 @@ const businessInput = z.object({ businessId: z.string().uuid() });
 
 export const syncWhatsappSetupFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((data) => businessInput.extend({ photo: z.boolean().optional() }).parse(data))
+  .validator((data) =>
+    businessInput
+      .extend({ photo: z.boolean().optional(), recover: z.boolean().optional() })
+      .parse(data),
+  )
   .handler(async ({ data, context }) => {
     const { data: member, error: memberError } = await context.supabase
       .from("business_members")
@@ -23,6 +27,10 @@ export const syncWhatsappSetupFn = createServerFn({ method: "POST" })
     if (memberError || !member || !["admin", "owner"].includes(member.member_role.toLowerCase()))
       throw Error("Only the shop owner or an admin can manage WhatsApp.");
 
+    if (data.recover) {
+      const { checkSavedConnection } = await import("@/lib/whatsapp-signup.server");
+      return checkSavedConnection(data.businessId);
+    }
     const { syncWhatsappSetup } = await import("@/lib/whatsapp.server");
     return syncWhatsappSetup(data.businessId, data.photo);
   });
@@ -236,6 +244,7 @@ export const connectWhatsappAccountFn = createServerFn({ method: "POST" })
         business_id: data.businessId,
         phone_number_id: data.phoneNumberId,
         whatsapp_business_account_id: data.whatsappBusinessAccountId,
+        display_phone_number: null,
         ...encrypted,
         updated_at: new Date().toISOString(),
       },
@@ -300,12 +309,9 @@ export const embeddedSignupFn = createServerFn({ method: "POST" })
           action: z.literal("connect"),
           code: z.string().trim().min(1).max(8192),
           phoneNumberId: metaId.optional(),
-          expectedNumber: z
-            .string()
-            .regex(/^[1-9]\d{7,14}$/)
-            .optional(),
+          expectedNumber: z.string().regex(/^[1-9]\d{7,14}$/),
           reminderFormat: z.enum(["text", "photo"]).optional(),
-          wabaId: metaId,
+          wabaId: metaId.optional(),
           coexistence: z.boolean(),
         }),
       ])

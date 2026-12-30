@@ -60,7 +60,13 @@ function RemindersPage() {
   const setAutomation = useServerFn(setWhatsappAutomationFn);
 
   const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["whatsapp", business.businessId] });
+    await Promise.all([
+      queryClient.invalidateQueries(
+        { queryKey: ["whatsapp", business.businessId] },
+        { throwOnError: true },
+      ),
+      queryClient.invalidateQueries({ queryKey: ["whatsapp-status", business.businessId] }),
+    ]);
   };
 
   const connectMutation = useMutation({
@@ -144,17 +150,22 @@ function RemindersPage() {
   const approved = connected && templateStatus === "APPROVED";
   const pending = connected && templateStatus === "PENDING";
   const templateMissing = connected && templateStatus === "NOT_CREATED";
-  const templateHelp = !connected
-    ? "Khata checks your template after you connect."
-    : approved
-      ? "Meta approved this reminder."
-      : pending
-        ? "Waiting for Meta review. No need to submit again."
-        : templateMissing
-          ? "Submit this format to Meta for approval."
-          : "Meta marked this template " +
-            templateStatus.toLowerCase().replaceAll("_", " ") +
-            ". Review it in WhatsApp Manager, then check setup again.";
+  const templateHelp =
+    connected && templateStatus === "UNAVAILABLE"
+      ? "Tap Check WhatsApp setup to retry the template check."
+      : connected && templateStatus === "CHECKING"
+        ? "Checking the reminder template. If this takes a while, tap Check WhatsApp setup."
+        : !connected
+          ? "Khata checks your template after you connect."
+          : approved
+            ? "Meta approved this reminder."
+            : pending
+              ? "Waiting for Meta review. No need to submit again."
+              : templateMissing
+                ? "Submit this format to Meta for approval."
+                : "Meta marked this template " +
+                  templateStatus.toLowerCase().replaceAll("_", " ") +
+                  ". Review it in WhatsApp Manager, then check setup again.";
   const photo = settings?.template_name === PHOTO_TEMPLATE;
   const canEnable = approved;
   const enabled = Boolean(settings?.reminders_enabled);
@@ -242,8 +253,12 @@ function RemindersPage() {
             <>
               {connected ? (
                 <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/40 p-4">
-                  <p className="text-sm font-medium">
-                    Connected{" "}
+                  <p
+                    role="status"
+                    className="flex flex-wrap items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400"
+                  >
+                    <CheckCircle2 className="size-5" aria-hidden="true" />
+                    WhatsApp connected{" "}
                     {settings?.connected_phone_number ? "+" + settings.connected_phone_number : ""}
                   </p>
                   <Button
@@ -356,14 +371,25 @@ function RemindersPage() {
               {settings.last_setup_error}
             </p>
           ) : null}
-          {!connected && canManage && settings?.connection_state === "setup_required" && (
-            <Button
-              variant="outline"
-              disabled={changing}
-              onClick={() => syncMutation.mutate({ data: { businessId: business.businessId } })}
-            >
-              {syncMutation.isPending ? "Checking…" : "Check WhatsApp setup"}
-            </Button>
+          {!connected && canManage && settings?.connection_state !== "disabled" && (
+            <div className="rounded-lg border p-3 text-sm space-y-2">
+              <p>Already tapped Finish in Facebook? Check your saved number here.</p>
+              <Button
+                variant="outline"
+                disabled={changing}
+                onClick={() =>
+                  syncMutation.mutate({ data: { businessId: business.businessId, recover: true } })
+                }
+              >
+                <RefreshCw className="mr-2 size-4" />
+                {syncMutation.isPending ? "Checking…" : "Check connection"}
+              </Button>
+              {syncMutation.data && !syncMutation.data.ok && (
+                <p role="alert" className="text-sm text-destructive">
+                  {syncMutation.data.error}
+                </p>
+              )}
+            </div>
           )}
           {connected && (
             <>

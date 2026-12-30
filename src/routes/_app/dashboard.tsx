@@ -1,13 +1,24 @@
 import { useTallyDues } from "@/lib/use-tally-dues";
 import { TallyOverview } from "@/components/tally-dues";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { AlertTriangle, CalendarClock, HandCoins, Users } from "lucide-react";
+import {
+  CheckCircle2,
+  MessageCircle,
+  AlertTriangle,
+  CalendarClock,
+  HandCoins,
+  Users,
+} from "lucide-react";
 
 import { BillReport } from "@/components/bill-report";
 import { useBusiness } from "@/lib/business-context";
 import { formatMoney } from "@/lib/money";
-import { customersQueryOptions, dashboardQueryOptions } from "@/lib/queries";
+import {
+  customersQueryOptions,
+  dashboardQueryOptions,
+  whatsappStatusQueryOptions,
+} from "@/lib/queries";
 
 export const Route = createFileRoute("/_app/dashboard")({
   head: () => ({
@@ -35,6 +46,8 @@ function DashboardPage() {
   const { data: customers } = useSuspenseQuery(customersQueryOptions(business.businessId));
 
   const tally = useTallyDues();
+  const wa = useQuery(whatsappStatusQueryOptions(business.businessId));
+  const connected = wa.data?.connection_state === "connected";
   const topBalances = customers.filter((customer) => (customer.balance_due ?? 0) > 0).slice(0, 6);
 
   return (
@@ -44,6 +57,39 @@ function DashboardPage() {
         <p className="text-sm text-muted-foreground">Where your shop's credit stands right now.</p>
       </div>
 
+      <Link
+        to="/reminders"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3 text-sm"
+      >
+        <span className="flex items-center gap-2 font-medium">
+          {connected ? (
+            <CheckCircle2 className="size-5 text-emerald-600" />
+          ) : (
+            <MessageCircle className="size-5" />
+          )}
+          {wa.isError
+            ? "Check WhatsApp status"
+            : wa.isPending
+              ? "Checking WhatsApp…"
+              : connected
+                ? "WhatsApp connected" +
+                  (wa.data?.connected_phone_number ? " · +" + wa.data.connected_phone_number : "")
+                : wa.data?.connection_state === "disabled"
+                  ? "WhatsApp paused"
+                  : wa.data?.connection_state === "setup_required"
+                    ? "Check WhatsApp connection"
+                    : "Connect WhatsApp"}
+        </span>
+        <span className="text-xs text-primary">
+          {connected && !wa.isError
+            ? wa.data?.template_status === "PENDING"
+              ? "Template in review"
+              : wa.data?.reminders_enabled && wa.data?.template_status === "APPROVED"
+                ? "Reminders on"
+                : "Reminders off"
+            : "Open Reminders →"}
+        </span>
+      </Link>
       <TallyOverview {...tally} customers={customers} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard

@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { launchSignup, signupNumber } from "@/lib/whatsapp-signup";
-import { signupConfig, verifySignup, completeSignup } from "@/lib/whatsapp-signup.server";
-import { decryptWhatsappToken } from "@/lib/whatsapp-crypto.server";
+import {
+  signupConfig,
+  verifySignup,
+  completeSignup,
+  checkSavedConnection,
+} from "@/lib/whatsapp-signup.server";
+import { decryptWhatsappToken, encryptWhatsappToken } from "@/lib/whatsapp-crypto.server";
 const mock = vi.hoisted(() => ({
   lookup: vi.fn(),
+  saved: vi.fn(),
+  state: vi.fn(),
   insert: vi.fn(),
   settings: vi.fn(),
   sync: vi.fn(),
@@ -13,8 +20,11 @@ vi.mock("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: {
     from: (table: string) =>
       table === "whatsapp_accounts"
-        ? { select: () => ({ or: mock.lookup }), insert: mock.insert }
-        : { upsert: mock.settings },
+        ? {
+            select: () => ({ or: mock.lookup, eq: () => ({ maybeSingle: mock.saved }) }),
+            insert: mock.insert,
+          }
+        : { upsert: mock.settings, select: () => ({ eq: () => ({ maybeSingle: mock.state }) }) },
   },
 }));
 vi.mock("@/lib/whatsapp.server", () => ({
@@ -49,6 +59,7 @@ beforeEach(() => {
   vi.stubEnv("SUPABASE_URL", "https://example.org");
   vi.stubEnv("WHATSAPP_TOKEN_ENCRYPTION_KEY", "ab".repeat(32));
   mock.lookup.mockResolvedValue({ data: [] });
+  mock.state.mockResolvedValue({ data: { connection_state: "setup_required" } });
   mock.insert.mockResolvedValue({ error: null });
   mock.settings.mockResolvedValue({ error: null });
   mock.sync.mockResolvedValue({ ok: true, phoneNumber: "9999", templateStatus: "PENDING" });
@@ -333,4 +344,170 @@ describe("Shop sender verification", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(mock.insert).not.toHaveBeenCalled();
   });
+});
+
+describe("Finish recovery", () => {
+  const missing = { ...accountOnly, wabaId: undefined };
+  const scope = {
+    is_valid: true,
+    app_id: "123456",
+    granular_scopes: [{ scope: "whatsapp_business_management", target_ids: ["12345"] }],
+  };
+  it("only falls back after the login callback, and ignores a late popup", async () => {
+    vi.useFakeTimers();
+    try {
+      const { callback, result, send } = start();
+      callback({ authResponse: { code: "short-lived" } });
+      await vi.advanceTimersByTimeAsync(3600);
+      send("FINISH");
+      await expect(result).resolves.toEqual({ code: "short-lived", coexistence: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("cancels a pending fallback if Meta cancels", async () => {
+    const { callback, result, send } = start();
+    callback({ authResponse: { code: input.code } });
+    send("CANCEL");
+    await expect(result).rejects.toThrow("cancelled");
+  });
+  it("accepts FINISH with a shared account and no phone ID, requiring Business app verification", async () => {
+    const { callback, result } = start();
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "https://www.facebook.com",
+        data: {
+          type: "WA_EMBEDDED_SIGNUP",
+          event: "FINISH",
+          data: { waba_id: input.wabaId },
+        },
+      }),
+    );
+    callback({ authResponse: { code: input.code } });
+    await expect(result).resolves.toEqual({
+      wabaId: input.wabaId,
+      coexistence: true,
+      code: input.code,
+    });
+  });
+  it("validates a single grant, then saves the confirmed number before template checks", async () => {
+    respond({ access_token: token });
+    respond({ data: scope });
+    respond({ data: [phone] });
+    respond({ success: true });
+    mock.sync.mockResolvedValueOnce({
+      ok: true,
+      templateStatus: "UNAVAILABLE",
+      phoneNumber: phone.display_phone_number,
+    });
+    const result = await completeSignup(missing);
+    expect(result).toMatchObject({ ok: true, templateStatus: "UNAVAILABLE" });
+    expect(JSON.stringify(result)).not.toContain(token);
+    expect(fetchMock.mock.calls[1]?.[0]).toContain("/debug_token?");
+    expect(fetchMock.mock.calls[2]?.[0]).toContain("/12345/phone_numbers");
+    expect(mock.settings).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        connection_state: "connected",
+        connected_phone_number: missing.expectedNumber,
+        reminders_enabled: false,
+        template_status: "CHECKING",
+      }),
+      expect.anything(),
+    );
+    expect(mock.settings.mock.invocationCallOrder[1]).toBeGreaterThan(
+      mock.insert.mock.invocationCallOrder[0]!,
+    );
+    expect(mock.settings.mock.invocationCallOrder[1]).toBeLessThan(
+      mock.sync.mock.invocationCallOrder[0]!,
+    );
+    expect(mock.create).not.toHaveBeenCalled();
+  });
+  it.each([
+    { ...scope, is_valid: false },
+    { ...scope, app_id: "764321" },
+    { ...scope, granular_scopes: [] },
+    {
+      ...scope,
+      granular_scopes: [{ scope: "whatsapp_business_management", target_ids: ["12345", "99999"] }],
+    },
+  ])("blocks invalid or ambiguous grants", async (data) => {
+    respond({ access_token: token });
+    respond({ data });
+    await expect(completeSignup(missing)).rejects.toThrow("one WhatsApp account");
+    expect(mock.insert).not.toHaveBeenCalled();
+    expect(mock.settings).not.toHaveBeenCalled();
+  });
+  it("does not report success when the account write fails", async () => {
+    success();
+    mock.insert.mockResolvedValueOnce({ error: { message: token } });
+    await expect(completeSignup(input)).rejects.toThrow("Could not save");
+    expect(mock.sync).not.toHaveBeenCalled();
+    expect(mock.settings).toHaveBeenCalledOnce();
+  });
+  it("rechecks a saved number without a new login, duplicate insert or template submission", async () => {
+    const row = {
+      business_id: "shop",
+      phone_number_id: phone.id,
+      whatsapp_business_account_id: input.wabaId,
+      display_phone_number: phone.display_phone_number,
+      ...encryptWhatsappToken(token),
+    };
+    mock.saved.mockResolvedValueOnce({ data: row });
+    mock.lookup.mockResolvedValueOnce({ data: [row] });
+    respond({ data: [phone] });
+    const result = await checkSavedConnection("shop");
+    expect(result.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[0]).toContain("/12345/phone_numbers");
+    expect(mock.insert).not.toHaveBeenCalled();
+    expect(mock.create).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain(token);
+  });
+  it("does not write anything for a shop without a saved number", async () => {
+    mock.saved.mockResolvedValueOnce({ data: null });
+    expect(await checkSavedConnection("shop")).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("No number saved"),
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mock.settings).not.toHaveBeenCalled();
+  });
+});
+
+it("waits for a newly confirmed pending phone, exchanging the code only once", async () => {
+  vi.useFakeTimers();
+  try {
+    respond({ access_token: token });
+    respond({ data: [{ ...phone, status: "PENDING" }] });
+    respond({ ...phone, status: "PENDING" });
+    respond(phone);
+    respond({ success: true });
+    const result = completeSignup(accountOnly);
+    await vi.advanceTimersByTimeAsync(1700);
+    expect(await result).toMatchObject({ ok: true });
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes("oauth/access_token"))).toHaveLength(
+      1,
+    );
+    expect(mock.insert).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("keeps a disabled account paused during a recovery check", async () => {
+  const row = {
+    business_id: "shop",
+    phone_number_id: phone.id,
+    whatsapp_business_account_id: input.wabaId,
+    display_phone_number: phone.display_phone_number,
+    ...encryptWhatsappToken(token),
+  };
+  mock.saved.mockResolvedValueOnce({ data: row });
+  mock.lookup.mockResolvedValueOnce({ data: [row] });
+  mock.state.mockResolvedValueOnce({ data: { connection_state: "disabled" } });
+  respond({ data: [phone] });
+  expect(await checkSavedConnection("shop")).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("disabled"),
+  });
+  expect(mock.sync).not.toHaveBeenCalled();
 });

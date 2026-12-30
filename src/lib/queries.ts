@@ -154,11 +154,33 @@ export const customerDetailQueryOptions = (businessId: string, customerId: strin
     },
   });
 
+export const whatsappStatusQueryOptions = (businessId: string) =>
+  queryOptions({
+    queryKey: ["whatsapp-status", businessId],
+    retry: false,
+    refetchOnWindowFocus: "always",
+    refetchInterval: 60000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("whatsapp_settings")
+        .select("connection_state,reminders_enabled,template_status,connected_phone_number")
+        .eq("business_id", businessId)
+        .maybeSingle();
+      if (error) throw Error("WhatsApp status unavailable");
+      return data;
+    },
+  });
+
 export const whatsappOverviewQueryOptions = (businessId: string) =>
   queryOptions({
     queryKey: ["whatsapp", businessId],
     refetchInterval: (query) => {
       const data = query.state.data;
+      if (
+        data?.settings?.template_status === "CHECKING" &&
+        Date.now() - Date.parse(data.settings.updated_at) < 90000
+      )
+        return 4000;
       return data?.settings?.template_status === "PENDING" ||
         data?.messages.some((message) =>
           ["pending", "sending", "accepted", "sent"].includes(message.status),

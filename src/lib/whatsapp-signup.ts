@@ -22,7 +22,7 @@ export function signupNumber(input: string): string | null {
   return /^\+[1-9]\d{7,14}$/.test(value) ? value.slice(1) : null;
 }
 
-type Assets = { phoneNumberId?: string; wabaId: string; coexistence: boolean };
+type Assets = { phoneNumberId?: string; wabaId?: string; coexistence: boolean };
 let sdkPromise: Promise<MetaSDK> | undefined;
 export function loadMeta(config: Config) {
   if (!sdkPromise) {
@@ -114,15 +114,25 @@ export function launchSignup(
       } else if (!closed) {
         clearTimeout(partial);
         onProgress?.(assets ? "finish" : "number");
-        partial = window.setTimeout(
-          () =>
-            fail(
-              assets
-                ? "Click Finish in the Facebook window to complete the connection. If you closed it, connect again."
-                : "Facebook signed in but no number was returned. Allow pop-ups and finish linking your number in WhatsApp Business.",
-            ),
-          90000,
-        );
+        // Some browsers deliver the OAuth result without the popup message.
+        // Give the message time to arrive, then let the server verify the
+        // app, a single shared account and the exact Business app number.
+        if (code) {
+          const receivedCode = code;
+          partial = window.setTimeout(() => {
+            if (closed) return;
+            close();
+            resolve({ code: receivedCode, coexistence: true });
+          }, 3500);
+        } else {
+          partial = window.setTimeout(
+            () =>
+              fail(
+                "Facebook did not return the login confirmation. Tap Check connection first. If no number was saved, sign in again and tap Finish.",
+              ),
+            90000,
+          );
+        }
       }
     }
     function receive(event: MessageEvent) {
@@ -169,12 +179,23 @@ export function launchSignup(
         return fail("Conflicting WhatsApp accounts. Select just one account and reconnect.");
       const validId = (id: unknown): id is string =>
         typeof id === "string" && /^\d{3,32}$/.test(id);
-      if (!validId(wabaId))
+      if (
+        messaging_account_ids != null &&
+        (!Array.isArray(messaging_account_ids) ||
+          messaging_account_ids.length > 1 ||
+          !messaging_account_ids.every(validId))
+      )
+        return fail("Choose just one WhatsApp Business account and try again.");
+      if (wabaId != null && !validId(wabaId))
         return fail("Select one WhatsApp Business account in Facebook and try again.");
-      // Coexistence can return only the account ID. Resolve the exact number on the server.
-      if (!validId(phoneNumberId) && !(coexistence && phoneNumberId == null))
+      if (phoneNumberId != null && !validId(phoneNumberId))
         return fail("Select your WhatsApp Business number in Facebook and try again.");
-      assets = { ...(phoneNumberId ? { phoneNumberId } : {}), wabaId, coexistence };
+      assets = {
+        ...(phoneNumberId ? { phoneNumberId } : {}),
+        ...(wabaId ? { wabaId } : {}),
+        coexistence: coexistence || !phoneNumberId || !wabaId,
+      };
+
       finish();
     }
     if (signal.aborted) return cancel();

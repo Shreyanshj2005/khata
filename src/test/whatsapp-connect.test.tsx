@@ -103,5 +103,6 @@ it("opens Meta on one click and passes the signup code and chosen assets to the 
       wabaId: "789",
     },
   });
+  expect(await screen.findByText(/WhatsApp connected · \+919876543210/)).toBeVisible();
   script.remove();
 });

@@ -157,7 +157,11 @@ export async function photoHeader(message: ClaimedMessage, phone: string, token:
   return [{ type: "header", parameters: [{ type: "image", image: { id } }] }];
 }
 
-export async function syncWhatsappSetup(businessId: string, photo?: boolean) {
+export async function syncWhatsappSetup(
+  businessId: string,
+  photo?: boolean,
+  verified?: { phoneNumberId: string; wabaId: string; display: string | null },
+) {
   try {
     const account = await getAccount(businessId);
     const templateName =
@@ -166,31 +170,60 @@ export async function syncWhatsappSetup(businessId: string, photo?: boolean) {
         : photo
           ? PHOTO_TEMPLATE
           : WHATSAPP_TEMPLATE_NAME;
-    const [phonePayload, templatePayload] = await Promise.all([
-      metaRequest<unknown>(
-        account,
-        `/${encodeURIComponent(account.phone_number_id)}?fields=id,display_phone_number,verified_name`,
-      ),
-      metaRequest<unknown>(
-        account,
-        `/${encodeURIComponent(account.whatsapp_business_account_id)}/message_templates?name=${encodeURIComponent(templateName)}&fields=name,status,language&limit=100`,
-      ),
-    ]);
-    const phone = phoneSchema.parse(phonePayload);
-    const templates = templateSchema.parse(templatePayload);
-    const template = templates.data.find(
-      (item) => item.name === templateName && item.language === WHATSAPP_TEMPLATE_LANGUAGE,
-    );
+    if (
+      verified &&
+      (account.phone_number_id !== verified.phoneNumberId ||
+        account.whatsapp_business_account_id !== verified.wabaId)
+    ) {
+      return {
+        ok: false as const,
+        error: "Your shop’s WhatsApp details changed. Refresh this page.",
+      };
+    }
+    const phone = verified
+      ? { id: verified.phoneNumberId, display_phone_number: verified.display }
+      : phoneSchema.parse(
+          await metaRequest<unknown>(
+            account,
+            `/${encodeURIComponent(account.phone_number_id)}?fields=id,display_phone_number,verified_name`,
+          ),
+        );
+    if (phone.id !== account.phone_number_id) throw Error("Check the saved WhatsApp number.");
+    let templateStatus: string;
+    let warning: string | null = null;
+    try {
+      const templates = templateSchema.parse(
+        await metaRequest<unknown>(
+          account,
+          `/${encodeURIComponent(account.whatsapp_business_account_id)}/message_templates?name=${encodeURIComponent(templateName)}&fields=name,status,language&limit=100`,
+        ),
+      );
+      templateStatus =
+        templates.data.find(
+          (item) => item.name === templateName && item.language === WHATSAPP_TEMPLATE_LANGUAGE,
+        )?.status ?? "NOT_CREATED";
+    } catch {
+      // Manual credentials must pass their first account check. A verified
+      // sender, however, should never be disconnected by a template outage.
+      const stored = account.display_phone_number?.replace(/\D/g, "");
+      if (!verified && (!stored || stored !== phone.display_phone_number?.replace(/\D/g, "")))
+        throw Error(
+          "Could not verify the reminder account. Ask the administrator to check Meta access.",
+        );
+      templateStatus = "UNAVAILABLE";
+      warning =
+        "WhatsApp is connected. Reminders are off until the template can be checked. Tap Check WhatsApp setup.";
+    }
     const { error } = await supabaseAdmin.from("whatsapp_settings").upsert(
       {
         business_id: businessId,
         connection_state: "connected",
-        ...(photo === undefined ? {} : { reminders_enabled: false }),
+        ...(photo === undefined && !warning && !verified ? {} : { reminders_enabled: false }),
         connected_phone_number: phone.display_phone_number?.replace(/\D/g, "") || null,
         template_name: templateName,
         template_language: WHATSAPP_TEMPLATE_LANGUAGE,
-        template_status: template?.status ?? "NOT_CREATED",
-        last_setup_error: null,
+        template_status: templateStatus,
+        last_setup_error: warning,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "business_id" },
@@ -207,11 +240,13 @@ export async function syncWhatsappSetup(businessId: string, photo?: boolean) {
       ok: true as const,
       connectionState: "connected",
       phoneNumber: phone.display_phone_number ?? null,
-      templateStatus: template?.status ?? "NOT_CREATED",
+      templateStatus,
     };
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : "Could not check the WhatsApp account.";
+      error instanceof Error && error.message.includes("has not connected")
+        ? "No saved number for this shop. Enter your shop number and tap Connect WhatsApp."
+        : "Could not verify the saved connection. Check your internet and Facebook business access, then try again.";
     await supabaseAdmin.from("whatsapp_settings").upsert(
       {
         business_id: businessId,

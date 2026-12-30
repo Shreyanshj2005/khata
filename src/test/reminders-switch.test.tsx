@@ -80,3 +80,15 @@ it.each([
     data: { businessId: "shop", enabled: !enabled },
   });
 });
+
+it("separates the connected status from template and reminder availability", () => {
+  const toggle = mount("connected", "UNAVAILABLE");
+  expect(screen.getByText("WhatsApp connected")).toBeVisible();
+  expect(screen.queryByText("Connect your number")).toBeNull();
+  expect(toggle).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Check WhatsApp setup" })).toBeVisible();
+});
+it("offers recovery to owners even before the first successful confirmation", () => {
+  mount(null);
+  expect(screen.getByRole("button", { name: "Check connection" })).toBeVisible();
+});
