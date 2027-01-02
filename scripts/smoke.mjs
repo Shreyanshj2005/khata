@@ -82,6 +82,16 @@ try {
   assert.equal(sent?.template.components[0].parameters[2].text, "75.25");
   assert.equal(accepted?.provider_message_id, "wamid.test");
   assert.equal((await original(base)).status, 200);
+  // Public business details must be readable without authentication or client-side JS.
+  const shop = await original(base + "/sandeep-traders", { redirect: "manual" });
+  assert.equal(shop.status, 200);
+  const html = (await shop.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+  assert.match(html, /<h1[^>]*>Sandeep Traders<\/h1>/);
+  assert.ok(html.includes("M/S Shri Gokul Traders"));
+  assert.ok(html.includes("438, Shahganj, Sultanpur, Uttar Pradesh 228001"));
+  assert.ok(html.includes('href="https://wa.me/918318567681"'));
+  assert.ok(html.includes('href="tel:+918318567681"'));
+  assert.doesNotMatch(html, /Sign in to your khata|<input[^>]+type="password"/i);
   assert.equal(
     (await original(base + "/api/public/jobs/send-reminders", { method: "POST" })).status,
     401,
